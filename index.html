@@ -1,0 +1,2953 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#F3F2EC" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="X4 Life OS" />
+  <title>XTEINK X4 — Pocket E-Ink Life OS (v2)</title>
+
+  <!-- Fonts: Inter, Newsreader, JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            paper: '#F3F2EC',
+            card: '#E7E5DC',
+            ink: '#161616',
+            muted: '#5A5954',
+            hairline: '#C9C6BC',
+          },
+          fontFamily: {
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+            serif: ['Newsreader', 'Georgia', 'serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'monospace'],
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    :root {
+      --paper: #F3F2EC;
+      --card: #E7E5DC;
+      --ink: #161616;
+      --muted: #5A5954;
+      --hairline: #C9C6BC;
+    }
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      box-shadow: none !important;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background-color: #E2E0D6;
+      color: var(--ink);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      height: 100%;
+    }
+    @media (max-width: 500px) {
+      html, body { background-color: var(--paper); }
+    }
+    .eink-screen {
+      background-color: var(--paper);
+      background-image: radial-gradient(rgba(22, 22, 22, 0.025) 1px, transparent 0);
+      background-size: 16px 16px;
+    }
+    @keyframes einkFlash {
+      0% { opacity: 0.72; filter: contrast(1.12); }
+      50% { opacity: 0.92; }
+      100% { opacity: 1; filter: contrast(1); }
+    }
+    .eink-refresh { animation: einkFlash 150ms ease-out; }
+    .eink-photo { filter: grayscale(100%) contrast(1.18) brightness(1.02); }
+    .eink-scroll::-webkit-scrollbar { width: 4px; height: 4px; }
+    .eink-scroll::-webkit-scrollbar-track { background: var(--paper); }
+    .eink-scroll::-webkit-scrollbar-thumb { background: var(--hairline); }
+    input, textarea, select {
+      background-color: var(--paper);
+      color: var(--ink);
+      border: 1px solid var(--hairline);
+      border-radius: 6px;
+      outline: none;
+    }
+    input:focus, textarea:focus, select:focus { border-color: var(--ink); }
+    button:active { opacity: 0.78; }
+    input[type="number"]::-webkit-inner-spin-button,
+    input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+  </style>
+
+  <!-- React 18 & Babel Standalone -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useMemo, useRef } = React;
+
+    // =========================================================================
+    // UNIQUE LOCALSTORAGE KEY
+    // =========================================================================
+    const STORAGE_KEY = 'xteink_x4_life_os_v2_store_9b4e2d';
+
+    // =========================================================================
+    // HELPERS
+    // =========================================================================
+    const pad2 = (n) => String(n).padStart(2, '0');
+    const getLocalDateStr = (d = new Date()) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+    const addDays = (dateStr, delta) => {
+      const [y, m, d] = dateStr.split('-').map(Number);
+      return getLocalDateStr(new Date(y, m - 1, d + delta));
+    };
+    const getLastNDates = (n = 7) => {
+      const today = getLocalDateStr();
+      return Array.from({ length: n }, (_, i) => addDays(today, i - (n - 1)));
+    };
+    const formatReadableDate = (dateStr) => {
+      const [y, m, d] = dateStr.split('-').map(Number);
+      return new Date(y, m - 1, d).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
+    };
+    const formatShortDay = (dateStr) => {
+      const [y, m, d] = dateStr.split('-').map(Number);
+      return new Date(y, m - 1, d).toLocaleDateString('en-IN', { weekday: 'narrow' });
+    };
+    const formatINR = (num) => '₹' + Math.round(Number(num) || 0).toLocaleString('en-IN');
+    const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+
+    const resizeImageToDataURL = (file, cb) => {
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onload = () => {
+          const maxW = 460;
+          const scale = Math.min(1, maxW / img.width);
+          const c = document.createElement('canvas');
+          c.width = img.width * scale;
+          c.height = img.height * scale;
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          cb(c.toDataURL('image/jpeg', 0.72));
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    };
+
+    const getStreakStats = (history = {}) => {
+      const today = getLocalDateStr();
+      let current = 0;
+      let cursor = (history[today] || 0) >= 1 ? today : addDays(today, -1);
+      while ((history[cursor] || 0) >= 1 && current < 365) {
+        current++;
+        cursor = addDays(cursor, -1);
+      }
+      const dates = Object.keys(history).filter((k) => (history[k] || 0) >= 1).sort();
+      let best = current;
+      let run = 0;
+      for (let i = 0; i < dates.length; i++) {
+        if (i === 0 || addDays(dates[i - 1], 1) === dates[i]) run++;
+        else run = 1;
+        if (run > best) best = run;
+      }
+      return { current, best, totalDays: dates.length };
+    };
+
+    // =========================================================================
+    // MONOCHROME SVG ICONS
+    // =========================================================================
+    const Icon = ({ name, size = 16, className = '' }) => {
+      const props = { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.65, strokeLinecap: 'round', strokeLinejoin: 'round', className: `shrink-0 ${className}` };
+      const map = {
+        home: <><path d="M3 10.5L12 3l9 7.5" /><path d="M5 9.5V20h14V9.5" /></>,
+        plus: <><path d="M12 5v14M5 12h14" /></>,
+        hourglass: <><path d="M5 2h14M5 22h14M7 2v4.5a5 5 0 0 0 2.2 4.1L12 12l2.8-1.4A5 5 0 0 0 17 6.5V2M7 22v-4.5a5 5 0 0 1 2.2-4.1L12 12l2.8 1.4a5 5 0 0 1 2.2 4.1V22" /></>,
+        checkSquare: <><rect x="3" y="3" width="18" height="18" rx="3" /><path d="m8 12 3 3 5-6" /></>,
+        calendar: <><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></>,
+        target: <><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1.5" fill="currentColor" /></>,
+        sparkles: <><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z" /></>,
+        book: <><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" /><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" /></>,
+        repeat: <><path d="M17 2l4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v1a4 4 0 0 1-4 4H3" /></>,
+        heart: <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z" />,
+        utensils: <><path d="M3 2v7c0 1.7 1.3 3 3 3s3-1.3 3-3V2M6 2v20M18 2v20M15 2v7c0 1.7 1.3 3 3 3" /></>,
+        compass: <><circle cx="12" cy="12" r="9" /><polygon points="16 8 14 14 8 16 10 10 16 8" /></>,
+        camera: <><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" /><circle cx="12" cy="13" r="4" /></>,
+        palette: <><circle cx="12" cy="12" r="9" /><circle cx="8.5" cy="10" r="1" fill="currentColor" /><circle cx="12" cy="7.5" r="1" fill="currentColor" /><circle cx="15.5" cy="10" r="1" fill="currentColor" /></>,
+        layers: <><polygon points="12 2 2 7 12 12 22 7 12 2" /><polyline points="2 17 12 22 22 17" /><polyline points="2 12 12 17 22 12" /></>,
+        grid: <><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="14" y="14" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /></>,
+        brain: <><path d="M9.5 2A2.5 2.5 0 0 1 12 4.5v15a2.5 2.5 0 0 1-4.96.44 2.5 2.5 0 0 1-2.96-3.08 3 3 0 0 1-.34-5.58 2.5 2.5 0 0 1 1.32-4.24 2.5 2.5 0 0 1 4.44-2.54z" /><path d="M14.5 2A2.5 2.5 0 0 0 12 4.5v15a2.5 2.5 0 0 0 4.96.44 2.5 2.5 0 0 0 2.96-3.08 3 3 0 0 0 .34-5.58 2.5 2.5 0 0 0-1.32-4.24 2.5 2.5 0 0 0-4.44-2.54z" /></>,
+        wallet: <><rect x="2" y="5" width="20" height="14" rx="2" /><path d="M16 12h4" /><circle cx="16" cy="12" r="1" fill="currentColor" /></>,
+        feather: <><path d="M20.2 4.8a5 5 0 0 0-7.1 0L5 12.9V19h6.1l8.1-8.1a5 5 0 0 0 1-6.1z" /><path d="M16 8L2 22" /></>,
+        fileText: <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6M8 13h8M8 17h6" /></>,
+        barChart: <><path d="M18 20V10M12 20V4M6 20v-6M3 20h18" /></>,
+        settings: <><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></>,
+        chevronRight: <path d="m9 18 6-6-6-6" />,
+        chevronLeft: <path d="m15 18-6-6 6-6" />,
+        chevronDown: <path d="m6 9 6 6 6-6" />,
+        battery: <><rect x="2" y="7" width="16" height="10" rx="2" /><path d="M22 11v2M6 10v4" /></>,
+        trash: <><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14" /></>,
+        pin: <><path d="M12 17v5M9 3h6l-1 7 3 3v2H7v-2l3-3-1-7z" /></>,
+        play: <polygon points="6 4 20 12 6 20 6 4" />,
+        pause: <><rect x="6" y="4" width="4" height="16" /><rect x="14" y="4" width="4" height="16" /></>,
+        rotateCcw: <><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5" /></>,
+        close: <><path d="M18 6 6 18M6 6l12 12" /></>,
+        image: <><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="m21 15-5-5L5 21" /></>,
+        download: <><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></>,
+        upload: <><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></>,
+        edit: <><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" /><path d="M18.5 2.5a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" /></>,
+      };
+      return <svg {...props}>{map[name] || null}</svg>;
+    };
+
+    const Step0Circle = ({ stage = 0, onClick, size = 22 }) => (
+      <button
+        type="button"
+        onClick={onClick}
+        className="inline-flex items-center justify-center shrink-0"
+        style={{ width: size + 6, height: size + 6 }}
+        title={stage === 0 ? 'Tap for Step 0 (◐)' : stage === 1 ? 'Step 0 done — tap for Full (●)' : 'Done — tap to reset (○)'}
+      >
+        <svg width={size} height={size} viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="9.5" fill="#F3F2EC" stroke="#161616" strokeWidth="1.8" />
+          {stage === 1 && <path d="M12 2.5 A9.5 9.5 0 0 0 12 21.5 Z" fill="#161616" />}
+          {stage === 2 && (
+            <>
+              <circle cx="12" cy="12" r="9.5" fill="#161616" />
+              <path d="M8 12.2l2.6 2.6 5.4-5.6" fill="none" stroke="#F3F2EC" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" />
+            </>
+          )}
+        </svg>
+      </button>
+    );
+
+    const SubHeader = ({ title, subtitle, onBack, right }) => (
+      <div className="flex items-center justify-between pb-3 mb-4 border-b border-hairline">
+        <div className="flex items-center gap-2 min-w-0">
+          <button onClick={onBack} className="w-8 h-8 flex items-center justify-center rounded border border-hairline bg-paper hover:bg-card shrink-0">
+            <Icon name="chevronLeft" size={16} />
+          </button>
+          <div className="min-w-0">
+            <h1 className="text-[16px] font-semibold tracking-tight leading-tight truncate">{title}</h1>
+            {subtitle && <p className="text-[11px] text-muted truncate">{subtitle}</p>}
+          </div>
+        </div>
+        {right && <div className="shrink-0 ml-2">{right}</div>}
+      </div>
+    );
+
+    // =========================================================================
+    // INITIAL STARTER DATA (INDIAN CONTEXT ₹ INR + ALL 19 MODULES)
+    // =========================================================================
+    const EMOJI_CHOICES = ['💪', '📚', '✍️', '🥗', '💧', '🧘', '🏃', '💰', '🎨', '♟️', '📸', '🚫', '⚡', '🎯'];
+    const MINERALS_LIST = ['Iron', 'Calcium', 'Magnesium', 'Zinc', 'Potassium', 'Vit C', 'Vit D', 'Vit B12'];
+    const WEEKDAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+    const DAY_KEYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+    const buildInitialData = () => {
+      const today = getLocalDateStr();
+      const d1 = addDays(today, -1);
+      const d2 = addDays(today, -2);
+      const d3 = addDays(today, -3);
+      const d4 = addDays(today, -4);
+      const d5 = addDays(today, -5);
+
+      return {
+        settings: { wakeHour: 7, sleepHour: 23, einkFlash: true, mvdMode: false },
+        habits: [
+          {
+            id: 'h1', emoji: '💪', title: 'Workout', type: 'Build', trackAs: 'Time', dailyGoal: 30, unit: 'mins',
+            moneySavedPerDay: 0, startDate: d5, endDate: 'Never', repeatMode: 'Specific days', repeatDays: [0,1,2,3,4,5,6], when: 'Morning', reminders: ['07:00'],
+            step0: 'Wear workout clothes, put on shoes & step outside the door', mainAction: '30 min workout', essentialMVD: true,
+            progressByDate: { [today]: 15 },
+            history: { [d5]: 2, [d4]: 2, [d3]: 1, [d2]: 2, [d1]: 2, [today]: 1 }
+          },
+          {
+            id: 'h2', emoji: '📚', title: 'Deep Study / Learning', type: 'Build', trackAs: 'Time', dailyGoal: 45, unit: 'mins',
+            moneySavedPerDay: 0, startDate: d5, endDate: 'Never', repeatMode: 'Specific days', repeatDays: [0,1,2,3,4,5], when: 'Morning', reminders: ['09:30'],
+            step0: 'Put phone away on silent & open notebook / 1 tab', mainAction: '45 min focused study', essentialMVD: true,
+            progressByDate: { [today]: 45 },
+            history: { [d5]: 2, [d4]: 1, [d3]: 2, [d2]: 2, [d1]: 2, [today]: 2 }
+          },
+          {
+            id: 'h3', emoji: '🚫', title: 'No Junk / Late Delivery', type: 'Quit', trackAs: 'Task', dailyGoal: 1, unit: 'clean day',
+            moneySavedPerDay: 250, startDate: d5, endDate: 'Never', repeatMode: 'Specific days', repeatDays: [0,1,2,3,4,5,6], when: 'Evening', reminders: [],
+            step0: 'Drink 1 glass water & close food apps', mainAction: 'Zero junk orders today', essentialMVD: true,
+            progressByDate: { [today]: 1 },
+            history: { [d5]: 2, [d4]: 2, [d3]: 2, [d2]: 2, [d1]: 2, [today]: 2 }
+          },
+          {
+            id: 'h4', emoji: '✍️', title: 'Daily Journaling', type: 'Build', trackAs: 'Task', dailyGoal: 1, unit: 'entry',
+            moneySavedPerDay: 0, startDate: d5, endDate: 'Never', repeatMode: 'Specific days', repeatDays: [0,1,2,3,4,5,6], when: 'Evening', reminders: ['21:30'],
+            step0: "Open journal & write today's date + 1 honest sentence", mainAction: 'Full reflection', essentialMVD: true,
+            progressByDate: {},
+            history: { [d4]: 2, [d3]: 2, [d2]: 1, [d1]: 2, [today]: 0 }
+          }
+        ],
+        tasks: [
+          {
+            id: 't1', emoji: '🎯', title: 'Finish System Design architecture sketch', step0: 'Open notebook to blank page & write heading',
+            isTop3: true, stage: 1, dueDate: today, category: 'Deep Work', type: 'Build', trackAs: 'Time', dailyGoal: 60, unit: 'mins',
+            moneySavedPerDay: 0, startDate: today, endDate: 'Never', repeatMode: 'Specific days', repeatDays: [0,1,2,3,4], when: 'Morning', reminders: ['10:00'],
+            history: { [d2]: 2, [d1]: 2, [today]: 1 }
+          },
+          {
+            id: 't2', emoji: '💰', title: 'Review monthly SIP & business P&L', step0: 'Open broker app & check balance',
+            isTop3: true, stage: 0, dueDate: today, category: 'Finance', type: 'Build', trackAs: 'Task', dailyGoal: 1, unit: 'review',
+            moneySavedPerDay: 0, startDate: today, endDate: 'Never', repeatMode: 'Specific days', repeatDays: [6], when: 'Afternoon', reminders: [],
+            history: { [d1]: 2 }
+          },
+          {
+            id: 't3', emoji: '🥗', title: 'Buy fresh fruits, oats & paneer for week', step0: 'Grab cloth bag & list 4 items',
+            isTop3: true, stage: 2, dueDate: today, category: 'Home', type: 'Build', trackAs: 'Task', dailyGoal: 1, unit: 'trip',
+            moneySavedPerDay: 0, startDate: today, endDate: 'Never', repeatMode: 'Specific days', repeatDays: [6], when: 'Evening', reminders: [],
+            history: { [today]: 2 }
+          },
+          {
+            id: 't4', emoji: '⚡', title: 'Organize desktop archive folder', step0: 'Create Archive folder',
+            isTop3: false, stage: 0, dueDate: addDays(today, 3), category: 'Admin', type: 'Build', trackAs: 'Task', dailyGoal: 1, unit: 'task',
+            moneySavedPerDay: 0, startDate: today, endDate: 'Never', repeatMode: 'Specific days', repeatDays: [0,1,2,3,4,5,6], when: 'Anytime', reminders: [],
+            history: {}
+          }
+        ],
+        schedule: [
+          { id: 's1', date: today, block: 'Morning', time: '07:30', title: 'Outdoor run + hydration', done: true },
+          { id: 's2', date: today, block: 'Morning', time: '09:30', title: 'Deep work sprint (Phone away)', done: false },
+          { id: 's3', date: today, block: 'Afternoon', time: '14:00', title: 'Finance & business review', done: false },
+          { id: 's4', date: today, block: 'Evening', time: '20:30', title: 'Clean dinner + Night Journal', done: false }
+        ],
+        weeklyThemes: {
+          Mon: 'Deep Work', Tue: 'Build Day', Wed: 'Brand / Craft', Thu: 'Half + Half', Fri: 'Execution', Sat: 'Mixed / Social', Sun: 'Reset & Plan'
+        },
+        weeklyBlocks: [
+          { id: 'wb1', day: 'Mon', startHour: 9.5, endHour: 13, title: 'Deep Work Sprint', note: 'Core product & study' },
+          { id: 'wb2', day: 'Mon', startHour: 14, endHour: 18, title: 'Execution & Calls', note: 'Client & ops' },
+          { id: 'wb3', day: 'Tue', startHour: 10, endHour: 13.5, title: 'Design & Craft', note: 'Visual polish' },
+          { id: 'wb4', day: 'Wed', startHour: 9.5, endHour: 14, title: 'Brand & Content', note: 'Shoot + writing' },
+          { id: 'wb5', day: 'Thu', startHour: 10, endHour: 15, title: 'Systems & Finance', note: 'P&L + planning' },
+          { id: 'wb6', day: 'Fri', startHour: 9.5, endHour: 13, title: 'Ship & Review', note: 'Weekly deliverables' },
+          { id: 'wb7', day: 'Sat', startHour: 11, endHour: 14, title: 'Hobbies & Shoot', note: '30 photos + drawing' },
+          { id: 'wb8', day: 'Sun', startHour: 10, endHour: 13, title: 'Weekly Reset', note: 'Life OS review' }
+        ],
+        energyBlocks: [
+          { id: 'eb1', level: 'Peak', label: '08:30 – 11:30', focus: 'Hardest Deep Work / Study (No meetings)' },
+          { id: 'eb2', level: 'Steady', label: '13:30 – 17:00', focus: 'Execution, errands, admin & calls' },
+          { id: 'eb3', level: 'Low-Energy', label: '19:30 – 22:00', focus: 'Reading, meal prep, journal & Step 0 setup' }
+        ],
+        vision: [
+          { id: 'v1', kind: 'Vision', title: 'Calm, Iconic Morning Routine', area: 'Lifestyle', affirmation: 'Movement, silence, and sharp presentation before screens.', date: '2026', image: '' },
+          { id: 'v2', kind: 'Vision', title: 'Financial Freedom & Luxury Space', area: 'Money & Home', affirmation: 'High margin living, aesthetic space, zero clutter.', date: '2027', image: '' },
+          { id: 'v3', kind: 'Achievement', title: 'Completed First 14-Day Step 0 Streak', area: 'Discipline', affirmation: 'Showed up even on tired days without breaking the chain.', date: d2, image: '' }
+        ],
+        goals: [
+          {
+            id: 'g1', isPrimary: true, wish: 'Run 5K under 27 mins & Lean Athletic Physique', targetDate: '2026-09-30',
+            outcome: 'Unshakable energy, sharp appearance, and daily confidence.',
+            obstacle: 'Feeling sluggish at 7 AM and checking phone in bed.',
+            ifThen: 'If I feel heavy at 7 AM, then I will put on shoes & step outside.',
+            linkedHabitIds: ['h1'],
+            milestones: [
+              { id: 'm1', text: '14 unbroken days of Step 0 outdoor starts', done: true },
+              { id: 'm2', text: 'Run 3K continuously without walking', done: true },
+              { id: 'm3', text: 'Run 5K under 27 mins', done: false }
+            ]
+          },
+          {
+            id: 'g2', isPrimary: false, wish: 'Save ₹3,00,000 Liquid Buffer & Grow Brand', targetDate: '2026-12-31',
+            outcome: 'Complete autonomy and calm financial strength.',
+            obstacle: 'Untracked small UPI spends and late-night orders.',
+            ifThen: 'If I want to order late, then I will drink water and check my UPI log.',
+            linkedHabitIds: ['h3'],
+            milestones: [
+              { id: 'm4', text: 'Automate ₹15,000 monthly SIP', done: true },
+              { id: 'm5', text: 'Reach ₹2,00,000 buffer', done: false }
+            ]
+          }
+        ],
+        learning: [
+          { id: 'l1', title: 'Designing Data-Intensive Applications', type: 'Book', status: 'Active', progress: 45, step0: 'Read 2 pages with pencil', takeaways: 'Simplicity and data reliability win long-term.' },
+          { id: 'l2', title: 'Behavioral Design & Persuasion', type: 'Course', status: 'Active', progress: 70, step0: 'Watch 5 mins & note 1 rule', takeaways: 'Lower activation energy beats willpower.' }
+        ],
+        wellness: {
+          byDate: {
+            [today]: { water: 5, sleep: 7.5, workoutMins: 30, workoutType: 'Run + Core', nutritionScore: 3, breathingMins: 10, energy: 4, mood: 4 }
+          },
+          meds: [
+            { id: 'med1', label: 'Vitamin D3 + K2 (Morning)', done: true },
+            { id: 'med2', label: 'Omega-3 Fish Oil', done: true },
+            { id: 'med3', label: 'Magnesium Glycinate (Night)', done: false }
+          ],
+          routine: [
+            { id: 'w1', label: 'Morning cleanser + SPF 50', done: true },
+            { id: 'w2', label: '10 min morning sunlight', done: true },
+            { id: 'w3', label: 'Night cleanser + moisturiser', done: false }
+          ]
+        },
+        meals: {
+          byDate: {
+            [today]: {
+              prepStep0: 'Drink 1 glass water & soak dal right after evening tea',
+              breakfast: { food: 'Oats, almonds, banana & black coffee', protein: 16, cal: 380, fiber: 8, minerals: ['Magnesium', 'Potassium'] },
+              lunch: { food: 'Dal tadka, 2 phulkas, paneer & salad', protein: 28, cal: 560, fiber: 10, minerals: ['Iron', 'Calcium', 'Zinc'] },
+              snack: { food: 'Roasted makhana + orange', protein: 6, cal: 190, fiber: 4, minerals: ['Vit C', 'Calcium'] },
+              dinner: { food: 'Moong dal chilla + curd', protein: 22, cal: 410, fiber: 7, minerals: ['Iron', 'Vit B12'] }
+            }
+          }
+        },
+        home: {
+          dailyReset: [
+            { id: 'hr1', label: 'Make bed & air out room', done: true },
+            { id: 'hr2', label: 'Clear desk & wipe surfaces', done: true },
+            { id: 'hr3', label: 'Kitchen sink & counter reset', done: false },
+            { id: 'hr4', label: 'Laundry / wardrobe tidy', done: false }
+          ],
+          groceries: [
+            { id: 'gr1', item: 'Paneer & Greek yogurt', done: true },
+            { id: 'gr2', item: 'Spinach, lemons & bananas', done: false },
+            { id: 'gr3', item: 'Linen room spray / diffuser oil', done: false }
+          ],
+          maintenance: [
+            { id: 'hm1', label: 'Change bedsheets & pillowcases (Weekly)', done: true },
+            { id: 'hm2', label: 'Deep clean desk & tech gear', done: false },
+            { id: 'hm3', label: 'Declutter 5 unused items', done: false }
+          ]
+        },
+        travels: [
+          {
+            id: 'tr1', destination: 'Gokarna & Karwar Coast', dates: 'Nov 14 – Nov 18, 2026', budget: 18500,
+            itinerary: 'Day 1: Sunset at Kudle Beach.\nDay 2: Five-beach coastal trek.\nDay 3: Slow reading + seafood thali.',
+            packing: [
+              { id: 'p1', text: 'XTEINK E-Reader + USB-C', done: true },
+              { id: 'p2', text: 'Linen shirts & walking sandals', done: true },
+              { id: 'p3', text: 'Sunscreen & power bank', done: false }
+            ]
+          }
+        ],
+        living: {
+          photoClicksByDate: { [d2]: 30, [d1]: 30, [today]: 12 },
+          highlightPhotos: [],
+          momentsByDate: {
+            [today]: { vibe: 'Calm, sharp & unhurried', aesthetic: 'Morning sunlight on matte desk', joy: 'Hot filter coffee in silence' }
+          },
+          experiences: [
+            { id: 'ex1', date: d2, title: 'Sunset solo walk at Marine Drive', place: 'Mumbai', rating: 5, note: 'Zero phone, pure sea breeze and clarity.' }
+          ],
+          memories: [
+            { id: 'mem1', date: d3, title: 'Late-night rooftop conversation', tag: 'Friends', story: 'Talked for 3 hours about building independent brands and travelling slow.', image: '' }
+          ]
+        },
+        hobbies: [
+          { id: 'hb1', name: 'Drawing & Sketching', category: 'Art', streak: 4, sessions: [{ id: 'hs1', date: today, mins: 25, note: 'Portrait shading study' }] },
+          { id: 'hb2', name: 'Badminton / Sports', category: 'Sports', streak: 2, sessions: [{ id: 'hs2', date: d1, mins: 45, note: 'Doubles match, high cardio' }] }
+        ],
+        creations: [
+          { id: 'cr1', title: 'Minimalist Monochrome Portrait Series', category: 'Art', status: 'In Progress', date: today, notes: '3 of 5 ink sketches completed.' },
+          { id: 'cr2', title: 'XTEINK X4 Pocket Life OS', category: 'App / Brand', status: 'Created', date: today, notes: 'Personal e-ink operating system.' }
+        ],
+        lifeAreas: [
+          { id: 'la1', group: 'MAIN', name: 'Appearance & Presentation', sub: 'Face & body, improve & maintain, grooming, posture & talk', rating: 7, reflection: 'Consistent skincare + posture immediately elevates presence.', actions: [{ id: 'a1', text: 'Skincare AM/PM + SPF 50', done: true }, { id: 'a2', text: 'Sharp fitted outfit & voice clarity practice', done: false }] },
+          { id: 'la2', group: 'MAIN', name: 'Money & Work', sub: 'Financial freedom, buy things wishlist (₹), passion/brand/company', rating: 7, reflection: 'Focus on high-leverage brand work & steady SIPs.', actions: [{ id: 'a3', text: 'Track business P&L weekly', done: true }, { id: 'a4', text: 'Wishlist: Minimalist mechanical watch (₹18,000)', done: false }] },
+          { id: 'la3', group: 'MAIN', name: 'Relationship, Connection & Social Life', sub: 'Romantic/Love life, Friends, Network & Social Status, Family', rating: 6, reflection: 'Quality over quantity — show up warmly and listen deeply.', actions: [{ id: 'a5', text: 'Call family & check in', done: true }, { id: 'a6', text: 'Plan 1 high-value social meetup this week', done: false }] },
+          { id: 'la4', group: 'MAIN', name: 'Satisfaction, Fun, Enjoy, Experience & Recreation', sub: 'Adventure, hobbies, entertainment, pleasure, leisure & rest', rating: 7, reflection: 'Schedule guilt-free fun and real rest.', actions: [{ id: 'a7', text: '1 new experience or spot this weekend', done: false }] },
+          { id: 'la5', group: 'MAIN', name: 'Environment & Lifestyle', sub: 'Home, surroundings, daily lifestyle, organization, luxury & aesthetic', rating: 8, reflection: 'Keep every visible surface clean, intentional, and aesthetic.', actions: [{ id: 'a8', text: 'Declutter desk & upgrade ambient lighting', done: true }] },
+          { id: 'la6', group: 'MAIN', name: 'Living — Physical & Digital Presence', sub: 'Physical: look, talk, options, stuff · Digital: 1M+ identity, iconic posts', rating: 6, reflection: 'Show subtly through quality — never prove by talk.', actions: [{ id: 'a9', text: 'Hit 30 daily photo clicks for iconic shots', done: false }, { id: 'a10', text: 'Post 1 high-craft aesthetic piece this week', done: false }] },
+          { id: 'la7', group: 'MULTIPLIERS', name: 'Freedom & Independence', sub: 'Decision-making, self-reliance, life choices, autonomy', rating: 7, reflection: 'Say no faster to protect time and energy.', actions: [{ id: 'a11', text: 'Build 6-month liquid runway', done: false }] },
+          { id: 'la8', group: 'MULTIPLIERS', name: 'Attention, Status, Power, Reputation & Legacy', sub: 'Self-image, recognition, respect, popularity, long-term impact', rating: 6, reflection: 'Reputation compounds through kept promises & visible craft.', actions: [{ id: 'a12', text: 'Deliver work ahead of expectations', done: true }] },
+          { id: 'la9', group: 'MULTIPLIERS', name: 'Safety, Life Management & Responsibilities', sub: 'Physical/financial/digital safety, routines, time & work-life balance', rating: 8, reflection: 'Backups, insurance, and calm weekly planning.', actions: [{ id: 'a13', text: 'Export Life OS JSON backup monthly', done: true }] },
+          { id: 'la10', group: 'INNER SELF', name: 'Physical & Mental Health', sub: 'Physical fitness, endurance & mental resilience', rating: 8, reflection: 'Sleep + movement + box breathing keep baseline high.', actions: [{ id: 'a14', text: '7.5h sleep + 30m movement daily', done: true }] },
+          { id: 'la11', group: 'INNER SELF', name: 'Spirituality, Purpose, Value & Meaning', sub: 'Goals, direction, values, purpose, beliefs, inner peace', rating: 7, reflection: 'Stay grounded and calm regardless of external noise.', actions: [{ id: 'a15', text: '10 min silent reflection / breathing', done: false }] },
+          { id: 'la12', group: 'INNER SELF', name: 'Learning & Personal Growth', sub: 'Education, skills, self-development, knowledge, mindset', rating: 8, reflection: 'Read daily and apply 1 insight immediately.', actions: [{ id: 'a16', text: '45 min deep study block', done: true }] },
+          { id: 'la13', group: 'INNER SELF', name: 'Creativity & Self-Expression', sub: 'Art, writing, music, design, content creation, fashion', rating: 7, reflection: 'Create before consuming every day.', actions: [{ id: 'a17', text: 'Log 1 creation or sketch this week', done: false }] }
+        ],
+        mind: {
+          thoughtWriting: 'Clarity comes from putting swirling thoughts onto paper. Today I choose calm execution over frantic speed.',
+          chessElo: '1240',
+          chessLog: [{ id: 'ch1', date: today, type: 'Puzzles + 10m Rapid', result: 'Won 2 / 3', note: 'Spotted fork tactic cleanly.' }],
+          sudokuSolved: 3,
+          activities: [
+            { id: 'ma1', name: 'Thought Writing', mins: 15, streak: 5, doneToday: true },
+            { id: 'ma2', name: 'Sudoku Logic', mins: 10, streak: 3, doneToday: false },
+            { id: 'ma3', name: 'Chess Tactics', mins: 20, streak: 4, doneToday: true }
+          ]
+        },
+        finance: {
+          monthlyBudget: 35000,
+          transactions: [
+            { id: 'f1', date: today, type: 'expense', category: 'Food', note: 'Fresh veggies & paneer', amount: 640 },
+            { id: 'f2', date: today, type: 'expense', category: 'Travel', note: 'Metro & auto', amount: 180 },
+            { id: 'f3', date: d1, type: 'expense', category: 'Learning', note: 'Paperback book', amount: 520 },
+            { id: 'f4', date: d2, type: 'expense', category: 'Bills', note: 'Broadband fiber', amount: 999 },
+            { id: 'f5', date: d4, type: 'income', category: 'Income', note: 'Monthly salary / retainer', amount: 75000 },
+            { id: 'f6', date: d4, type: 'expense', category: 'Savings', note: 'Monthly SIP transfer', amount: 15000 }
+          ],
+          savingsGoals: [
+            { id: 'sg1', title: 'Emergency Fund', current: 165000, target: 300000 },
+            { id: 'sg2', title: 'Travel & Lifestyle Fund', current: 24000, target: 50000 }
+          ],
+          investmentGoals: [
+            { id: 'ig1', title: 'Nifty 50 Index SIP', invested: 120000, current: 138500, target: 500000 },
+            { id: 'ig2', title: 'Sovereign Gold / ETF', invested: 45000, current: 51200, target: 150000 }
+          ],
+          businessEntries: [
+            { id: 'be1', date: d1, type: 'revenue', title: 'Design & Brand Consulting', amount: 28000 },
+            { id: 'be2', date: today, type: 'expense', title: 'Domain, Hosting & Software', amount: 2400 },
+            { id: 'be3', date: d2, type: 'expense', title: 'Shoot Props & Lighting', amount: 3100 }
+          ]
+        },
+        journals: {
+          [today]: {
+            morningFocus: 'Complete deep work block before opening social feeds.',
+            gratitude: 'Quiet morning air and a rested mind.',
+            identity: 'Calm, sharp, well-presented, and decisive.',
+            energyAudit: 'Gave energy: Morning run & sketching. Drained: Mindless scrolling.',
+            avoidedTruth: 'Postponed calling back a vendor — will handle in 5 mins.',
+            selfLearning: 'Starting Step 0 removes 90% of resistance.',
+            win: 'Kept Workout Step 0 & logged clean nutrition.',
+            blocker: 'Checked phone after lunch for 20 mins.',
+            tomorrowStep0: 'Leave phone charging outside bedroom tonight.',
+            freeWrite: 'Simplicity compounds. Focus on appearance, money, and clear communication — everything else flows.'
+          }
+        },
+        notes: [
+          {
+            id: 'n1', title: 'Step 0 Design Principle', tag: 'Mindset', pinned: true, updatedAt: today, textSize: 'M',
+            body: 'Never negotiate with the full habit when tired. Only negotiate with Step 0 — shoes on, notebook open, 1 glass of water.',
+            checklist: [
+              { id: 'nc1', text: 'Set out workout shoes tonight', done: true },
+              { id: 'nc2', text: 'Keep desk clear before sleep', done: false }
+            ]
+          },
+          {
+            id: 'n2', title: 'Brand & Aesthetic Ideas', tag: 'Create', pinned: false, updatedAt: d1, textSize: 'L',
+            body: 'Matte paper tones, monochrome photography, sharp typography, quiet luxury presentation.',
+            checklist: [
+              { id: 'nc3', text: 'Shoot 30 candid frames in natural light', done: false }
+            ]
+          }
+        ],
+        weeklyReview: [
+          { id: 'wr1', text: 'Reviewed Step 0 → Full Habit conversion rate', done: true },
+          { id: 'wr2', text: 'Updated Life Areas ratings & next actions', done: false },
+          { id: 'wr3', text: 'Reconciled personal & business ₹ P&L', done: false },
+          { id: 'wr4', text: 'Checked Wellness bars & Nutrition minerals', done: false }
+        ]
+      };
+    };
+
+    const loadStoredData = () => {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return buildInitialData();
+        const p = JSON.parse(raw);
+        const d = buildInitialData();
+        return {
+          ...d, ...p,
+          settings: { ...d.settings, ...(p.settings || {}) },
+          wellness: { ...d.wellness, ...(p.wellness || {}) },
+          meals: { ...d.meals, ...(p.meals || {}) },
+          home: { ...d.home, ...(p.home || {}) },
+          living: { ...d.living, ...(p.living || {}) },
+          mind: { ...d.mind, ...(p.mind || {}) },
+          finance: { ...d.finance, ...(p.finance || {}) }
+        };
+      } catch { return buildInitialData(); }
+    };
+
+    const useDayProgress = (wakeHour = 7, sleepHour = 23) => {
+      const [now, setNow] = useState(new Date());
+      useEffect(() => {
+        const id = setInterval(() => setNow(new Date()), 30000);
+        return () => clearInterval(id);
+      }, []);
+      const cur = now.getHours() * 60 + now.getMinutes();
+      const wake = wakeHour * 60;
+      const sleep = sleepHour > wakeHour ? sleepHour * 60 : (sleepHour + 24) * 60;
+      const total = Math.max(60, sleep - wake);
+      const elapsed = Math.max(0, Math.min(total, cur - wake));
+      const rem = Math.max(0, total - elapsed);
+      return { pct: Math.round((elapsed / total) * 100), remH: Math.floor(rem / 60), remM: rem % 60 };
+    };
+
+    // =========================================================================
+    // REUSABLE MONOCHROME ADVANCED CREATOR (USED BY HABITS & TASKS)
+    // =========================================================================
+    const AdvancedCreatorForm = ({ mode = 'habit', onSave, onCancel }) => {
+      const [emoji, setEmoji] = useState(mode === 'habit' ? '💪' : '🎯');
+      const [showEmojis, setShowEmojis] = useState(false);
+      const [title, setTitle] = useState('');
+      const [step0, setStep0] = useState('');
+      const [mainAction, setMainAction] = useState('');
+      const [type, setType] = useState('Build');
+      const [trackAs, setTrackAs] = useState('Task');
+      const [dailyGoal, setDailyGoal] = useState(1);
+      const [unit, setUnit] = useState('');
+      const [moneySavedPerDay, setMoneySavedPerDay] = useState(0);
+      const [startDate, setStartDate] = useState(getLocalDateStr());
+      const [endDate, setEndDate] = useState('Never');
+      const [repeatMode, setRepeatMode] = useState('Specific days');
+      const [repeatDays, setRepeatDays] = useState([0, 1, 2, 3, 4, 5, 6]);
+      const [when, setWhen] = useState('Anytime');
+      const [reminders, setReminders] = useState([]);
+      const [remInput, setRemInput] = useState('08:00');
+      const [essentialMVD, setEssentialMVD] = useState(true);
+      const [category, setCategory] = useState('Deep Work');
+      const [isTop3, setIsTop3] = useState(true);
+
+      const toggleDay = (idx) => {
+        setRepeatDays((prev) => prev.includes(idx) ? prev.filter((i) => i !== idx) : [...prev, idx].sort());
+      };
+
+      const applyPreset = (p) => {
+        if (p === 'Daily') setRepeatDays([0,1,2,3,4,5,6]);
+        else if (p === 'Weekdays') setRepeatDays([0,1,2,3,4]);
+        else if (p === 'Weekends') setRepeatDays([5,6]);
+      };
+
+      const submit = (e) => {
+        e.preventDefault();
+        if (!title.trim()) return;
+        onSave({
+          emoji, title: title.trim(), step0: step0.trim() || `Start ${title.trim()} for 30 sec`,
+          mainAction: mainAction.trim() || title.trim(), type, trackAs, dailyGoal: Math.max(1, Number(dailyGoal) || 1),
+          unit: unit.trim() || (trackAs === 'Time' ? 'mins' : trackAs === 'Amount' ? 'units' : 'done'),
+          moneySavedPerDay: Number(moneySavedPerDay) || 0, startDate, endDate, repeatMode, repeatDays, when,
+          reminders, essentialMVD, category, isTop3
+        });
+      };
+
+      return (
+        <form onSubmit={submit} className="border border-ink bg-card rounded-xl p-3.5 space-y-3">
+          {/* Emoji + Name */}
+          <div className="flex flex-col items-center gap-2">
+            <button type="button" onClick={() => setShowEmojis(!showEmojis)} className="w-12 h-12 rounded-xl border border-ink bg-paper text-2xl flex items-center justify-center">
+              {emoji}
+            </button>
+            <span className="font-mono text-[10px] text-muted">Tap icon to change</span>
+            {showEmojis && (
+              <div className="flex flex-wrap justify-center gap-1.5 p-2 bg-paper border border-hairline rounded-lg">
+                {EMOJI_CHOICES.map((em) => (
+                  <button key={em} type="button" onClick={() => { setEmoji(em); setShowEmojis(false); }} className="w-8 h-8 rounded hover:bg-card text-lg">{em}</button>
+                ))}
+              </div>
+            )}
+            <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={mode === 'habit' ? 'Habit Name...' : 'Task Name...'} className="w-full px-3 py-2 text-[13.5px] text-center font-medium" required />
+          </div>
+
+          {/* Step 0 & Main */}
+          <div className="space-y-2">
+            <input value={step0} onChange={(e) => setStep0(e.target.value)} placeholder="Stage 1 — Step 0 Ignition (tiny physical start)..." className="w-full px-2.5 py-1.5 text-[12px]" required={mode === 'habit'} />
+            {mode === 'habit' ? (
+              <input value={mainAction} onChange={(e) => setMainAction(e.target.value)} placeholder="Stage 2 — Main Action..." className="w-full px-2.5 py-1.5 text-[12px]" />
+            ) : (
+              <input value={category} onChange={(e) => setCategory(e.target.value)} placeholder="Category (Deep Work, Home, Finance...)" className="w-full px-2.5 py-1.5 text-[12px]" />
+            )}
+          </div>
+
+          {/* Type: Build / Quit */}
+          <div>
+            <div className="font-mono text-[10px] uppercase text-muted mb-1">Type</div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {['Build', 'Quit'].map((t) => (
+                <button key={t} type="button" onClick={() => setType(t)} className={`py-1.5 rounded-lg font-mono text-[11px] border ${type === t ? 'bg-ink text-paper border-ink' : 'bg-paper text-ink border-hairline'}`}>
+                  {t === 'Build' ? '↑ Build' : '⊘ Quit'}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Track As */}
+          <div>
+            <div className="font-mono text-[10px] uppercase text-muted mb-1">Track As</div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {['Task', 'Amount', 'Time'].map((tr) => (
+                <button key={tr} type="button" onClick={() => setTrackAs(tr)} className={`py-1.5 rounded-lg font-mono text-[11px] border ${trackAs === tr ? 'bg-ink text-paper border-ink' : 'bg-paper text-ink border-hairline'}`}>
+                  {tr}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Daily Goal + Unit */}
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <div className="font-mono text-[10px] uppercase text-muted mb-1">Daily Goal</div>
+              <div className="flex items-center gap-1">
+                <button type="button" onClick={() => setDailyGoal(Math.max(1, dailyGoal - 1))} className="w-8 h-8 border border-hairline bg-paper rounded font-mono">−</button>
+                <input type="number" value={dailyGoal} onChange={(e) => setDailyGoal(Number(e.target.value) || 1)} className="flex-1 h-8 text-center font-mono text-[12px]" />
+                <button type="button" onClick={() => setDailyGoal(dailyGoal + 1)} className="w-8 h-8 border border-hairline bg-paper rounded font-mono">+</button>
+              </div>
+            </div>
+            <div>
+              <div className="font-mono text-[10px] uppercase text-muted mb-1">Unit (Optional)</div>
+              <input value={unit} onChange={(e) => setUnit(e.target.value)} placeholder="glasses, mins, steps" className="w-full h-8 px-2 text-[12px]" />
+            </div>
+          </div>
+
+          {/* Money saved per clean day (₹) */}
+          <div>
+            <div className="font-mono text-[10px] uppercase text-muted mb-1">Money Saved Per Clean Day (₹ Optional)</div>
+            <input type="number" value={moneySavedPerDay} onChange={(e) => setMoneySavedPerDay(e.target.value)} placeholder="₹ 0" className="w-full px-2.5 py-1.5 font-mono text-[12px]" />
+          </div>
+
+          {/* Duration */}
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <div className="font-mono text-[10px] uppercase text-muted mb-1">Start</div>
+              <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="w-full px-2 py-1.5 font-mono text-[11px]" />
+            </div>
+            <div>
+              <div className="font-mono text-[10px] uppercase text-muted mb-1">End</div>
+              <select value={endDate} onChange={(e) => setEndDate(e.target.value)} className="w-full px-2 py-1.5 font-mono text-[11px]">
+                <option value="Never">Never</option>
+                <option value="30 Days">30 Days</option>
+                <option value="90 Days">90 Days</option>
+                <option value="1 Year">1 Year</option>
+              </select>
+            </div>
+          </div>
+
+          {/* Repeat */}
+          <div className="space-y-2">
+            <div className="font-mono text-[10px] uppercase text-muted">Repeat</div>
+            <div className="grid grid-cols-3 gap-1">
+              {['Specific days', 'Times a week', 'Every few days'].map((rm) => (
+                <button key={rm} type="button" onClick={() => setRepeatMode(rm)} className={`py-1 px-1 rounded font-mono text-[10px] border ${repeatMode === rm ? 'bg-ink text-paper border-ink' : 'bg-paper border-hairline'}`}>
+                  {rm}
+                </button>
+              ))}
+            </div>
+            {repeatMode === 'Specific days' && (
+              <>
+                <div className="grid grid-cols-3 gap-1">
+                  {['Daily', 'Weekdays', 'Weekends'].map((p) => (
+                    <button key={p} type="button" onClick={() => applyPreset(p)} className="py-1 rounded font-mono text-[10px] border border-hairline bg-paper hover:border-ink">{p}</button>
+                  ))}
+                </div>
+                <div className="grid grid-cols-7 gap-1">
+                  {WEEKDAYS.map((d, idx) => (
+                    <button key={idx} type="button" onClick={() => toggleDay(idx)} className={`py-1.5 rounded font-mono text-[11px] border ${repeatDays.includes(idx) ? 'bg-ink text-paper border-ink' : 'bg-paper text-muted border-hairline'}`}>
+                      {d}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* When */}
+          <div>
+            <div className="font-mono text-[10px] uppercase text-muted mb-1">When?</div>
+            <div className="grid grid-cols-4 gap-1">
+              {['Anytime', 'Morning', 'Afternoon', 'Evening'].map((w) => (
+                <button key={w} type="button" onClick={() => setWhen(w)} className={`py-1.5 rounded font-mono text-[10px] border ${when === w ? 'bg-ink text-paper border-ink' : 'bg-paper border-hairline'}`}>
+                  {w}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Reminders */}
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <span className="font-mono text-[10px] uppercase text-muted">Reminders</span>
+              <div className="flex gap-1">
+                <input type="time" value={remInput} onChange={(e) => setRemInput(e.target.value)} className="px-1.5 py-0.5 font-mono text-[10px]" />
+                <button type="button" onClick={() => !reminders.includes(remInput) && setReminders([...reminders, remInput])} className="px-2 py-0.5 bg-paper border border-ink rounded font-mono text-[10px]">+ Add</button>
+              </div>
+            </div>
+            {reminders.length > 0 && (
+              <div className="flex flex-wrap gap-1">
+                {reminders.map((r) => (
+                  <span key={r} className="px-2 py-0.5 bg-paper border border-hairline rounded font-mono text-[10px] flex items-center gap-1">
+                    {r} <button type="button" onClick={() => setReminders(reminders.filter((x) => x !== r))}>×</button>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Bottom Check + Submit */}
+          <div className="flex items-center justify-between pt-2 border-t border-hairline">
+            {mode === 'habit' ? (
+              <label className="flex items-center gap-1.5 text-[11px]"><input type="checkbox" checked={essentialMVD} onChange={(e) => setEssentialMVD(e.target.checked)} className="accent-[#161616]" /> MVD Essential</label>
+            ) : (
+              <label className="flex items-center gap-1.5 text-[11px]"><input type="checkbox" checked={isTop3} onChange={(e) => setIsTop3(e.target.checked)} className="accent-[#161616]" /> Pin Top 3</label>
+            )}
+            <div className="flex gap-1.5">
+              <button type="button" onClick={onCancel} className="px-3 py-1.5 border border-hairline bg-paper rounded-lg font-mono text-[11px]">Cancel</button>
+              <button type="submit" className="px-4 py-1.5 bg-ink text-paper rounded-lg font-mono text-[11px]">✓ Create</button>
+            </div>
+          </div>
+        </form>
+      );
+    };
+
+    // =========================================================================
+    // HOME DASHBOARD (5 HUBS)
+    // =========================================================================
+    const HomeView = ({ data, setData, navigate, dayStats }) => {
+      const today = getLocalDateStr();
+      const mvd = data.settings.mvdMode;
+      const primaryGoal = data.goals.find((g) => g.isPrimary) || data.goals[0];
+      const linkedHabit = primaryGoal?.linkedHabitIds?.[0] ? data.habits.find((h) => h.id === primaryGoal.linkedHabitIds[0]) : data.habits[0];
+      const linkedStage = linkedHabit ? (linkedHabit.history[today] || 0) : 0;
+
+      const cycleHabit = (id) => {
+        setData((p) => ({
+          ...p,
+          habits: p.habits.map((h) => h.id !== id ? h : { ...h, history: { ...h.history, [today]: ((h.history[today] || 0) + 1) % 3 } })
+        }));
+      };
+
+      const top3 = data.tasks.filter((t) => t.isTop3);
+      const top3Done = top3.filter((t) => t.stage === 2).length;
+      const habitsStarted = data.habits.filter((h) => (h.history[today] || 0) >= 1).length;
+      const habitsFull = data.habits.filter((h) => (h.history[today] || 0) === 2).length;
+      const todaySpend = data.finance.transactions.filter((tx) => tx.date === today && tx.type === 'expense').reduce((a, b) => a + Number(b.amount || 0), 0);
+      const todayPhotos = data.living.photoClicksByDate[today] || 0;
+      const avgLifeScore = (data.lifeAreas.reduce((a, b) => a + b.rating, 0) / Math.max(1, data.lifeAreas.length)).toFixed(1);
+
+      const hubs = [
+        {
+          label: 'HUB 1 / PLAN & EXECUTE',
+          items: [
+            { id: 'tasks', name: 'Things To Do', icon: 'checkSquare', meta: `${top3Done}/${top3.length} Top 3` },
+            { id: 'planner', name: 'Planner & Schedule', icon: 'calendar', meta: 'Cal + Weekly Grid' },
+            { id: 'day', name: 'Day ⌛ & Focus Timer', icon: 'hourglass', meta: `${dayStats.remH}h ${dayStats.remM}m left` }
+          ]
+        },
+        {
+          label: 'HUB 2 / DIRECTION & GROWTH',
+          items: [
+            { id: 'vision', name: 'Vision Board', icon: 'sparkles', meta: `${data.vision.length} photos` },
+            { id: 'goals', name: 'Goals (WOOP)', icon: 'target', meta: `${data.goals.length} active` },
+            { id: 'learning', name: 'Learning', icon: 'book', meta: `${data.learning.filter(l => l.status === 'Active').length} active` }
+          ]
+        },
+        {
+          label: 'HUB 3 / HABITS & LIVING',
+          items: [
+            { id: 'habits', name: 'Step 0 Habits', icon: 'repeat', meta: `${habitsStarted}/${data.habits.length} ◐·●` },
+            { id: 'wellness', name: 'Wellness', icon: 'heart', meta: `${data.wellness.byDate[today]?.water || 0}/8 💧` },
+            { id: 'meals', name: 'Meals & Home', icon: 'utensils', meta: 'Macros + Home' },
+            { id: 'travels', name: 'Travels', icon: 'compass', meta: `${data.travels.length} trip` },
+            { id: 'living', name: 'Living, Experience & Memories', icon: 'camera', meta: `${todayPhotos}/30 📸` },
+            { id: 'hobbies', name: 'Hobbies & Activities', icon: 'palette', meta: `${data.hobbies.length} active` },
+            { id: 'create', name: 'Create (Life Creations)', icon: 'layers', meta: `${data.creations.length} works` }
+          ]
+        },
+        {
+          label: 'HUB 4 / LIFE AREAS',
+          items: [
+            { id: 'lifeareas', name: 'Life Areas Master Tracker', icon: 'grid', meta: `Avg ${avgLifeScore}/10` }
+          ]
+        },
+        {
+          label: 'HUB 5 / MIND, MONEY & INSIGHTS',
+          items: [
+            { id: 'mind', name: 'Mind (Sharpness & Logic)', icon: 'brain', meta: 'Write · Sudoku · Chess' },
+            { id: 'finance', name: 'Finance / Money (₹)', icon: 'wallet', meta: formatINR(todaySpend) },
+            { id: 'journals', name: 'Journals', icon: 'feather', meta: data.journals[today] ? 'Logged' : 'Open' },
+            { id: 'notes', name: 'Notes', icon: 'fileText', meta: `${data.notes.length} notes` },
+            { id: 'insights', name: 'Insights & Review', icon: 'barChart', meta: 'W · M · Y' }
+          ]
+        }
+      ];
+
+      return (
+        <div className="space-y-4 pb-2">
+          {mvd && (
+            <div className="border border-ink bg-card rounded-xl p-3">
+              <div className="flex items-center justify-between mb-2">
+                <span className="font-mono text-[11px] font-semibold uppercase">MVD · Low-Energy Mode</span>
+                <span className="text-[10px] text-muted">Step 0 Only</span>
+              </div>
+              <div className="space-y-1.5">
+                {data.habits.filter((h) => h.essentialMVD).map((h) => (
+                  <div key={h.id} className="flex items-center gap-2 bg-paper border border-hairline rounded-lg p-2">
+                    <Step0Circle stage={h.history[today] || 0} onClick={() => cycleHabit(h.id)} size={19} />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[12px] font-semibold truncate">{h.emoji} {h.title}</div>
+                      <div className="text-[11px] text-muted truncate">{h.step0}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {primaryGoal && (
+            <div className="bg-card border border-hairline rounded-xl p-3.5 flex items-stretch gap-3">
+              <div className="w-14 rounded-lg border border-hairline bg-paper flex flex-col items-center justify-center shrink-0 p-1.5">
+                <Icon name="target" size={22} className="mb-1" />
+                <span className="font-mono text-[8.5px] uppercase text-muted">FOCUS #1</span>
+              </div>
+              <div className="flex-1 min-w-0 flex flex-col justify-between">
+                <div>
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-[10px] uppercase text-muted">Active Goal</span>
+                    <button onClick={() => navigate('goals')} className="text-[10px] font-mono underline text-muted">WOOP →</button>
+                  </div>
+                  <h2 className="text-[13.5px] font-semibold leading-snug mt-0.5 line-clamp-2">{primaryGoal.wish}</h2>
+                </div>
+                {linkedHabit && (
+                  <div className="mt-2 pt-2 border-t border-hairline flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-mono text-[9.5px] uppercase text-muted">Step 0 · {linkedHabit.title}</div>
+                      <div className="text-[11.5px] truncate">{linkedHabit.step0}</div>
+                    </div>
+                    <Step0Circle stage={linkedStage} onClick={() => cycleHabit(linkedHabit.id)} size={23} />
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          <div onClick={() => navigate('day')} className="border border-hairline rounded-xl p-3 cursor-pointer hover:border-ink">
+            <div className="flex items-center justify-between text-[11px] font-mono mb-1.5">
+              <span>⌛ DAY {dayStats.pct}%</span>
+              <span className="font-semibold">{dayStats.remH}h {dayStats.remM}m left</span>
+            </div>
+            <div className="w-full h-2 bg-card border border-hairline rounded-full overflow-hidden">
+              <div className="h-full bg-ink" style={{ width: `${dayStats.pct}%` }} />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2">
+            <button onClick={() => navigate('tasks')} className="border border-hairline rounded-lg p-2.5 text-left hover:border-ink">
+              <div className="font-mono text-[9.5px] text-muted uppercase">Top 3</div>
+              <div className="font-mono text-[15px] font-semibold mt-0.5">{top3Done}/{top3.length}</div>
+            </button>
+            <button onClick={() => navigate('habits')} className="border border-hairline rounded-lg p-2.5 text-left hover:border-ink">
+              <div className="font-mono text-[9.5px] text-muted uppercase">Habits ◐/●</div>
+              <div className="font-mono text-[15px] font-semibold mt-0.5">{habitsStarted}/{habitsFull}</div>
+            </button>
+            <button onClick={() => navigate('finance')} className="border border-hairline rounded-lg p-2.5 text-left hover:border-ink">
+              <div className="font-mono text-[9.5px] text-muted uppercase">Today ₹</div>
+              <div className="font-mono text-[14px] font-semibold mt-0.5 truncate">{formatINR(todaySpend)}</div>
+            </button>
+          </div>
+
+          <div className="space-y-4 pt-1">
+            {hubs.map((hub) => (
+              <div key={hub.label}>
+                <div className="font-mono text-[10px] tracking-widest text-muted uppercase mb-1.5 px-1">{hub.label}</div>
+                <div className="border border-hairline rounded-xl divide-y divide-hairline overflow-hidden">
+                  {hub.items.map((item) => (
+                    <button key={item.id} onClick={() => navigate(item.id)} className="w-full flex items-center justify-between px-3 py-2.5 bg-paper hover:bg-card text-left">
+                      <span className="flex items-center gap-3 min-w-0">
+                        <Icon name={item.icon} size={16} className="text-ink" />
+                        <span className="text-[13.5px] font-medium truncate">{item.name}</span>
+                      </span>
+                      <span className="flex items-center gap-2 shrink-0 ml-2">
+                        <span className="font-mono text-[10.5px] text-muted">{item.meta}</span>
+                        <Icon name="chevronRight" size={14} className="text-muted" />
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+    };
+
+    // =========================================================================
+    // 1. THINGS TO DO (RULE OF 3 + STEP 0 + STREAKS + ADVANCED CREATOR)
+    // =========================================================================
+    const TasksView = ({ data, setData, onBack }) => {
+      const today = getLocalDateStr();
+      const [showBacklog, setShowBacklog] = useState(true);
+      const [showForm, setShowForm] = useState(false);
+      const [notice, setNotice] = useState('');
+
+      const top3 = data.tasks.filter((t) => t.isTop3);
+      const backlog = data.tasks.filter((t) => !t.isTop3);
+
+      const cycleTask = (id) => {
+        setData((p) => ({
+          ...p,
+          tasks: p.tasks.map((t) => {
+            if (t.id !== id) return t;
+            const next = (t.stage + 1) % 3;
+            return { ...t, stage: next, history: { ...(t.history || {}), [today]: next } };
+          })
+        }));
+      };
+
+      const toggleTop3 = (id) => {
+        const target = data.tasks.find((t) => t.id === id);
+        if (!target) return;
+        if (!target.isTop3 && top3.length >= 3) {
+          setNotice('Rule of 3: Demote 1 Top 3 task first.');
+          setTimeout(() => setNotice(''), 2500);
+          return;
+        }
+        setData((p) => ({ ...p, tasks: p.tasks.map((t) => t.id === id ? { ...t, isTop3: !t.isTop3 } : t) }));
+      };
+
+      const handleCreate = (payload) => {
+        const assignTop3 = payload.isTop3 && top3.length < 3;
+        setData((p) => ({
+          ...p,
+          tasks: [{ id: uid(), stage: 0, dueDate: payload.startDate, history: {}, ...payload, isTop3: assignTop3 }, ...p.tasks]
+        }));
+        setShowForm(false);
+      };
+
+      const overallStreak = useMemo(() => {
+        const merged = {};
+        data.tasks.forEach((t) => Object.entries(t.history || {}).forEach(([k, v]) => { if (v >= 1) merged[k] = 1; }));
+        return getStreakStats(merged).current;
+      }, [data.tasks]);
+
+      const renderCard = (t) => {
+        const st = getStreakStats(t.history || {});
+        return (
+          <div key={t.id} className="border border-hairline rounded-xl p-3 bg-paper flex items-start gap-2.5">
+            <Step0Circle stage={t.stage} onClick={() => cycleTask(t.id)} size={21} />
+            <div className="flex-1 min-w-0">
+              <div className={`text-[13.5px] font-medium leading-snug ${t.stage === 2 ? 'line-through text-muted' : ''}`}>
+                {t.emoji || '🎯'} {t.title}
+              </div>
+              {t.step0 && (
+                <div className="text-[11px] text-muted mt-1"><span className="font-mono text-[9.5px] uppercase border border-hairline px-1 rounded mr-1">Step 0</span>{t.step0}</div>
+              )}
+              <div className="flex flex-wrap items-center gap-1.5 mt-1.5 font-mono text-[10px] text-muted">
+                <span className="px-1.5 py-0.5 bg-card rounded">{t.category}</span>
+                <span className="px-1.5 py-0.5 border border-hairline rounded">🔥 {st.current}d</span>
+                {t.when && <span>{t.when}</span>}
+                {t.dailyGoal > 1 && <span>Goal: {t.dailyGoal} {t.unit}</span>}
+              </div>
+            </div>
+            <div className="flex flex-col items-end gap-1.5 shrink-0">
+              <button onClick={() => toggleTop3(t.id)} className="font-mono text-[10px] px-1.5 py-0.5 border border-hairline rounded hover:border-ink">
+                {t.isTop3 ? '↓ Later' : '↑ Top 3'}
+              </button>
+              <button onClick={() => setData((p) => ({ ...p, tasks: p.tasks.filter((x) => x.id !== t.id) }))} className="text-muted hover:text-ink"><Icon name="trash" size={13} /></button>
+            </div>
+          </div>
+        );
+      };
+
+      return (
+        <div className="space-y-4">
+          <SubHeader
+            title="Things To Do"
+            subtitle={`Rule of 3 · Daily Task Streak: ${overallStreak}d`}
+            onBack={onBack}
+            right={<button onClick={() => setShowForm(!showForm)} className="px-2.5 py-1.5 text-[11px] font-mono bg-ink text-paper rounded-lg">{showForm ? 'Close' : '+ Task'}</button>}
+          />
+          {notice && <div className="p-2 bg-card border border-ink rounded text-[11px] font-mono">{notice}</div>}
+          {showForm && <AdvancedCreatorForm mode="task" onSave={handleCreate} onCancel={() => setShowForm(false)} />}
+
+          <div>
+            <div className="font-mono text-[10.5px] font-semibold uppercase mb-2">Top 3 Must-Do ({top3.length}/3)</div>
+            <div className="space-y-2">{top3.length ? top3.map(renderCard) : <div className="p-3 border border-dashed border-hairline rounded-xl text-xs text-muted text-center">No Top 3 tasks yet.</div>}</div>
+          </div>
+
+          <div className="pt-2 border-t border-hairline">
+            <button onClick={() => setShowBacklog(!showBacklog)} className="w-full flex items-center justify-between py-1 font-mono text-[10.5px] uppercase text-muted">
+              <span>Backlog / Later ({backlog.length})</span>
+              <Icon name={showBacklog ? 'chevronDown' : 'chevronRight'} size={14} />
+            </button>
+            {showBacklog && <div className="space-y-2 mt-2">{backlog.map(renderCard)}</div>}
+          </div>
+        </div>
+      );
+    };
+
+    // =========================================================================
+    // 2. PLANNER & SCHEDULE (EXISTING CALENDAR + NEW WHITE/BLACK WEEKLY GRID)
+    // =========================================================================
+    const PlannerView = ({ data, setData, onBack }) => {
+      const today = getLocalDateStr();
+      const [tab, setTab] = useState('calendar');
+      const [selectedDate, setSelectedDate] = useState(today);
+      const [viewYear, setViewYear] = useState(new Date().getFullYear());
+      const [viewMonth, setViewMonth] = useState(new Date().getMonth());
+      const [block, setBlock] = useState('Morning');
+      const [time, setTime] = useState('09:00');
+      const [title, setTitle] = useState('');
+
+      // Weekly Grid Form State
+      const [showWbForm, setShowWbForm] = useState(false);
+      const [wbDay, setWbDay] = useState('Mon');
+      const [wbStart, setWbStart] = useState(9);
+      const [wbEnd, setWbEnd] = useState(12);
+      const [wbTitle, setWbTitle] = useState('');
+      const [wbNote, setWbNote] = useState('');
+
+      const firstDay = new Date(viewYear, viewMonth, 1).getDay();
+      const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+      const monthName = new Date(viewYear, viewMonth, 1).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+      const eventDates = useMemo(() => new Set([...data.schedule.map(s => s.date), ...data.tasks.map(t => t.dueDate).filter(Boolean)]), [data.schedule, data.tasks]);
+
+      const cells = [];
+      for (let i = 0; i < firstDay; i++) cells.push(null);
+      for (let d = 1; d <= daysInMonth; d++) cells.push(`${viewYear}-${pad2(viewMonth + 1)}-${pad2(d)}`);
+
+      const addDailyBlock = (e) => {
+        e.preventDefault();
+        if (!title.trim()) return;
+        setData((p) => ({ ...p, schedule: [...p.schedule, { id: uid(), date: selectedDate, block, time, title: title.trim(), done: false }] }));
+        setTitle('');
+      };
+
+      const addWeeklyBlock = (e) => {
+        e.preventDefault();
+        if (!wbTitle.trim()) return;
+        const s = Number(wbStart);
+        const en = Math.max(s + 1, Number(wbEnd));
+        setData((p) => ({ ...p, weeklyBlocks: [...p.weeklyBlocks, { id: uid(), day: wbDay, startHour: s, endHour: en, title: wbTitle.trim(), note: wbNote.trim() }] }));
+        setWbTitle(''); setWbNote(''); setShowWbForm(false);
+      };
+
+      const hours = [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26];
+      const fmtHr = (h) => {
+        const mod = h % 24;
+        if (mod === 0) return '12A';
+        if (mod < 12) return `${mod}A`;
+        if (mod === 12) return '12P';
+        return `${mod - 12}P`;
+      };
+
+      return (
+        <div className="space-y-4">
+          <SubHeader title="Planner & Schedule" subtitle="Calendar · Daily Blocks · Weekly Matrix" onBack={onBack} />
+
+          <div className="grid grid-cols-2 gap-1.5">
+            <button onClick={() => setTab('calendar')} className={`py-2 rounded-lg font-mono text-[11px] border ${tab === 'calendar' ? 'bg-ink text-paper border-ink' : 'bg-card border-hairline'}`}>Calendar & Daily</button>
+            <button onClick={() => setTab('weekly')} className={`py-2 rounded-lg font-mono text-[11px] border ${tab === 'weekly' ? 'bg-ink text-paper border-ink' : 'bg-card border-hairline'}`}>Weekly Time-Block</button>
+          </div>
+
+          {tab === 'calendar' ? (
+            <>
+              <div className="border border-hairline rounded-xl p-3 bg-paper">
+                <div className="flex items-center justify-between mb-2">
+                  <button onClick={() => { const dt = new Date(viewYear, viewMonth - 1, 1); setViewYear(dt.getFullYear()); setViewMonth(dt.getMonth()); }} className="p-1 border border-hairline rounded"><Icon name="chevronLeft" size={14} /></button>
+                  <span className="font-serif text-[15px] font-semibold">{monthName}</span>
+                  <button onClick={() => { const dt = new Date(viewYear, viewMonth + 1, 1); setViewYear(dt.getFullYear()); setViewMonth(dt.getMonth()); }} className="p-1 border border-hairline rounded"><Icon name="chevronRight" size={14} /></button>
+                </div>
+                <div className="grid grid-cols-7 text-center font-mono text-[10px] text-muted mb-1">
+                  {['S','M','T','W','T','F','S'].map((d,i) => <div key={i}>{d}</div>)}
+                </div>
+                <div className="grid grid-cols-7 gap-1 text-center">
+                  {cells.map((ds, i) => !ds ? <div key={i} /> : (
+                    <button key={ds} onClick={() => setSelectedDate(ds)} className={`h-8 rounded-lg font-mono text-[12px] flex flex-col items-center justify-center border ${ds === selectedDate ? 'bg-ink text-paper border-ink' : ds === today ? 'bg-card border-ink font-semibold' : 'border-transparent hover:bg-card'}`}>
+                      <span>{Number(ds.slice(8))}</span>
+                      {eventDates.has(ds) && <span className={`w-1 h-1 rounded-full ${ds === selectedDate ? 'bg-paper' : 'bg-ink'}`} />}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <form onSubmit={addDailyBlock} className="border border-hairline bg-card rounded-xl p-3 space-y-2">
+                <div className="font-mono text-[10.5px] uppercase text-muted">Add Schedule · {formatReadableDate(selectedDate)}</div>
+                <div className="grid grid-cols-2 gap-2">
+                  <select value={block} onChange={(e) => setBlock(e.target.value)} className="px-2 py-1.5 text-[12px]"><option>Morning</option><option>Afternoon</option><option>Evening</option></select>
+                  <input type="time" value={time} onChange={(e) => setTime(e.target.value)} className="px-2 py-1.5 text-[12px] font-mono" />
+                </div>
+                <div className="flex gap-2">
+                  <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Block title..." className="flex-1 px-2.5 py-1.5 text-[12.5px]" />
+                  <button type="submit" className="px-3 py-1.5 bg-ink text-paper rounded-lg font-mono text-[11px]">Add</button>
+                </div>
+              </form>
+
+              <div className="space-y-2.5">
+                {['Morning', 'Afternoon', 'Evening'].map((blk) => {
+                  const items = data.schedule.filter((s) => s.date === selectedDate && s.block === blk).sort((a,b) => a.time.localeCompare(b.time));
+                  return (
+                    <div key={blk} className="border border-hairline rounded-xl p-3 bg-paper">
+                      <div className="font-mono text-[10px] uppercase text-muted mb-1.5">{blk}</div>
+                      {items.length === 0 ? <div className="text-[12px] text-muted italic">Open block</div> : items.map((it) => (
+                        <div key={it.id} className="flex items-center justify-between py-1 text-[13px]">
+                          <button onClick={() => setData((p) => ({ ...p, schedule: p.schedule.map((s) => s.id === it.id ? { ...s, done: !s.done } : s) }))} className="flex items-center gap-2 text-left min-w-0">
+                            <span className="font-mono text-[11px] text-muted">{it.time}</span>
+                            <span className={it.done ? 'line-through text-muted truncate' : 'truncate'}>{it.title}</span>
+                          </button>
+                          <button onClick={() => setData((p) => ({ ...p, schedule: p.schedule.filter((s) => s.id !== it.id) }))} className="text-muted"><Icon name="trash" size={13} /></button>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          ) : (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-[10.5px] uppercase text-muted">Mon–Sun Hourly Matrix (9A–2A)</span>
+                <button onClick={() => setShowWbForm(!showWbForm)} className="px-2.5 py-1 bg-ink text-paper rounded font-mono text-[11px]">{showWbForm ? 'Close' : '+ Block'}</button>
+              </div>
+
+              {showWbForm && (
+                <form onSubmit={addWeeklyBlock} className="border border-ink bg-card rounded-xl p-3 space-y-2">
+                  <div className="grid grid-cols-3 gap-2">
+                    <select value={wbDay} onChange={(e) => setWbDay(e.target.value)} className="px-2 py-1.5 text-[11px] font-mono">
+                      {DAY_KEYS.map((d) => <option key={d}>{d}</option>)}
+                    </select>
+                    <input type="number" step="0.5" min="9" max="25" value={wbStart} onChange={(e) => setWbStart(e.target.value)} placeholder="Start (9-25)" className="px-2 py-1.5 text-[11px] font-mono" />
+                    <input type="number" step="0.5" min="10" max="26" value={wbEnd} onChange={(e) => setWbEnd(e.target.value)} placeholder="End (10-26)" className="px-2 py-1.5 text-[11px] font-mono" />
+                  </div>
+                  <input value={wbTitle} onChange={(e) => setWbTitle(e.target.value)} placeholder="Block title (e.g. Deep Work)..." className="w-full px-2.5 py-1.5 text-[12px]" required />
+                  <input value={wbNote} onChange={(e) => setWbNote(e.target.value)} placeholder="Short note..." className="w-full px-2.5 py-1.5 text-[11.5px]" />
+                  <button type="submit" className="w-full py-1.5 bg-ink text-paper rounded font-mono text-[11px]">Add to Weekly Grid</button>
+                </form>
+              )}
+
+              {/* WHITE BACKGROUND + SOLID BLACK TIME BLOCKS */}
+              <div className="border border-ink rounded-xl bg-paper overflow-x-auto eink-scroll">
+                <div className="min-w-[640px] p-2">
+                  <div className="grid grid-cols-[36px_repeat(7,1fr)] gap-1 pb-2 border-b border-hairline">
+                    <div />
+                    {DAY_KEYS.map((d) => (
+                      <div key={d} className="text-center">
+                        <div className="font-mono text-[11px] font-bold uppercase text-ink">{d}</div>
+                        <input
+                          value={data.weeklyThemes[d] || ''}
+                          onChange={(e) => setData((p) => ({ ...p, weeklyThemes: { ...p.weeklyThemes, [d]: e.target.value } }))}
+                          className="w-full text-[9px] text-center bg-transparent border-none text-muted p-0"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                  <div className="relative grid grid-cols-[36px_repeat(7,1fr)] gap-1 mt-1" style={{ height: `${hours.length * 24}px` }}>
+                    <div className="relative">
+                      {hours.map((h, i) => (
+                        <div key={h} className="absolute left-0 right-0 font-mono text-[9px] text-muted leading-none" style={{ top: `${i * 24}px` }}>{fmtHr(h)}</div>
+                      ))}
+                    </div>
+                    {DAY_KEYS.map((day) => {
+                      const dayBlocks = data.weeklyBlocks.filter((b) => b.day === day);
+                      return (
+                        <div key={day} className="relative border-l border-hairline bg-paper">
+                          {hours.map((h, i) => <div key={h} className="absolute left-0 right-0 border-t border-hairline/40" style={{ top: `${i * 24}px` }} />)}
+                          {dayBlocks.map((b) => {
+                            const top = Math.max(0, (b.startHour - 9) * 24);
+                            const height = Math.max(22, (b.endHour - b.startHour) * 24 - 2);
+                            return (
+                              <div key={b.id} className="absolute left-0.5 right-0.5 bg-ink text-paper rounded p-1 overflow-hidden flex flex-col justify-between" style={{ top: `${top}px`, height: `${height}px` }}>
+                                <div>
+                                  <div className="flex items-start justify-between gap-0.5">
+                                    <span className="text-[9.5px] font-semibold leading-tight line-clamp-2">{b.title}</span>
+                                    <button onClick={() => setData((p) => ({ ...p, weeklyBlocks: p.weeklyBlocks.filter((x) => x.id !== b.id) }))} className="text-[9px] opacity-70 hover:opacity-100 leading-none">×</button>
+                                  </div>
+                                  {b.note && height >= 42 && <div className="text-[8.5px] opacity-80 leading-tight mt-0.5 line-clamp-2">{b.note}</div>}
+                                </div>
+                                <div className="font-mono text-[8px] opacity-75">{fmtHr(Math.floor(b.startHour))}–{fmtHr(Math.floor(b.endHour))}</div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    };
+
+    // =========================================================================
+    // 3. DAY HOURGLASS & FOCUS TIMER
+    // =========================================================================
+    const DayFocusView = ({ data, setData, onBack, dayStats }) => {
+      const [mins, setMins] = useState(25);
+      const [sec, setSec] = useState(25 * 60);
+      const [running, setRunning] = useState(false);
+      const [linked, setLinked] = useState('');
+
+      useEffect(() => {
+        if (!running) return;
+        const id = setInterval(() => setSec((s) => (s <= 1 ? (setRunning(false), 0) : s - 1)), 1000);
+        return () => clearInterval(id);
+      }, [running]);
+
+      return (
+        <div className="space-y-4">
+          <SubHeader title="Day ⌛ & Focus" subtitle="Awake hours & E-Ink timer" onBack={onBack} />
+          <div className="border border-hairline bg-card rounded-xl p-4 text-center">
+            <div className="font-mono text-[10px] uppercase text-muted">Awake Day Elapsed</div>
+            <div className="font-mono text-[32px] font-semibold mt-0.5">{dayStats.pct}%</div>
+            <div className="text-[12px] text-muted">{dayStats.remH}h {dayStats.remM}m left before {pad2(data.settings.sleepHour)}:00</div>
+            <div className="w-full h-2.5 bg-paper border border-hairline rounded-full overflow-hidden mt-3"><div className="h-full bg-ink" style={{ width: `${dayStats.pct}%` }} /></div>
+          </div>
+
+          <div className="border border-ink rounded-xl p-4 bg-paper">
+            <div className="flex items-center justify-between mb-2">
+              <span className="font-mono text-[11px] uppercase font-semibold">Focus Timer</span>
+              <div className="flex gap-1">
+                {[15, 25, 45, 5].map((m) => (
+                  <button key={m} onClick={() => { setRunning(false); setMins(m); setSec(m * 60); }} className={`px-2 py-0.5 font-mono text-[11px] rounded border ${mins === m ? 'bg-ink text-paper border-ink' : 'border-hairline text-muted'}`}>{m}m</button>
+                ))}
+              </div>
+            </div>
+            <div className="text-center py-4 border-y border-hairline my-2 font-mono text-[42px] font-semibold">{pad2(Math.floor(sec / 60))}:{pad2(sec % 60)}</div>
+            <select value={linked} onChange={(e) => setLinked(e.target.value)} className="w-full px-2.5 py-1.5 text-[12px] my-2">
+              <option value="">Link Task or Habit (optional)...</option>
+              {data.tasks.map((t) => <option key={t.id} value={t.title}>Task: {t.title}</option>)}
+              {data.habits.map((h) => <option key={h.id} value={h.title}>Habit: {h.title}</option>)}
+            </select>
+            <div className="grid grid-cols-2 gap-2">
+              <button onClick={() => setRunning(!running)} className="py-2 bg-ink text-paper rounded-lg font-mono text-[12px] flex items-center justify-center gap-1.5"><Icon name={running ? 'pause' : 'play'} size={14} />{running ? 'Pause' : 'Start'}</button>
+              <button onClick={() => { setRunning(false); setSec(mins * 60); }} className="py-2 bg-card border border-hairline rounded-lg font-mono text-[12px] flex items-center justify-center gap-1.5"><Icon name="rotateCcw" size={14} />Reset</button>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <div className="font-mono text-[10.5px] uppercase text-muted">Energy-Based Daily Blocks</div>
+            {data.energyBlocks.map((eb) => (
+              <div key={eb.id} className="border border-hairline rounded-xl p-3 bg-paper">
+                <div className="flex justify-between mb-1"><span className="font-mono text-[10.5px] font-semibold px-1.5 py-0.5 bg-card rounded">{eb.level}</span><span className="font-mono text-[10.5px] text-muted">{eb.label}</span></div>
+                <input value={eb.focus} onChange={(e) => setData((p) => ({ ...p, energyBlocks: p.energyBlocks.map((x) => x.id === eb.id ? { ...x, focus: e.target.value } : x) }))} className="w-full px-2 py-1 text-[12px] border-transparent hover:border-hairline" />
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+    };
+
+    // =========================================================================
+    // 4. VISION BOARD (VISION PHOTOS + ACHIEVEMENT PHOTOS)
+    // =========================================================================
+    const VisionView = ({ data, setData, onBack }) => {
+      const [tab, setTab] = useState('Vision');
+      const [showForm, setShowForm] = useState(false);
+      const [kind, setKind] = useState('Vision');
+      const [title, setTitle] = useState('');
+      const [area, setArea] = useState('Lifestyle');
+      const [affirmation, setAffirmation] = useState('');
+      const [date, setDate] = useState(getLocalDateStr());
+      const [image, setImage] = useState('');
+
+      const addCard = (e) => {
+        e.preventDefault();
+        if (!title.trim()) return;
+        setData((p) => ({ ...p, vision: [{ id: uid(), kind, title: title.trim(), area, affirmation: affirmation.trim(), date, image }, ...p.vision] }));
+        setTitle(''); setAffirmation(''); setImage(''); setShowForm(false); setTab(kind);
+      };
+
+      const list = data.vision.filter((v) => (v.kind || 'Vision') === tab);
+
+      return (
+        <div className="space-y-4">
+          <SubHeader
+            title="Vision Board"
+            subtitle="Vision Photos & Unlocked Achievements"
+            onBack={onBack}
+            right={<button onClick={() => { setKind(tab); setShowForm(!showForm); }} className="px-2.5 py-1.5 text-[11px] font-mono bg-ink text-paper rounded-lg">{showForm ? 'Close' : '+ Add'}</button>}
+          />
+          <div className="grid grid-cols-2 gap-1.5">
+            {['Vision', 'Achievement'].map((k) => (
+              <button key={k} onClick={() => setTab(k)} className={`py-2 rounded-lg font-mono text-[11px] border ${tab === k ? 'bg-ink text-paper border-ink' : 'bg-card border-hairline'}`}>
+                {k === 'Vision' ? 'Vision Photos' : 'Achievement Photos'} ({data.vision.filter(v => (v.kind || 'Vision') === k).length})
+              </button>
+            ))}
+          </div>
+
+          {showForm && (
+            <form onSubmit={addCard} className="border border-ink bg-card rounded-xl p-3 space-y-2">
+              <div className="grid grid-cols-2 gap-1.5">
+                {['Vision', 'Achievement'].map((k) => (
+                  <button key={k} type="button" onClick={() => setKind(k)} className={`py-1 rounded font-mono text-[11px] border ${kind === k ? 'bg-ink text-paper border-ink' : 'bg-paper border-hairline'}`}>{k}</button>
+                ))}
+              </div>
+              <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={kind === 'Vision' ? 'Future Vision Title...' : 'Milestone Achieved...'} className="w-full px-2.5 py-1.5 text-[13px]" required />
+              <div className="grid grid-cols-2 gap-2">
+                <input value={area} onChange={(e) => setArea(e.target.value)} placeholder="Life Area" className="px-2.5 py-1.5 text-[12px]" />
+                <input value={date} onChange={(e) => setDate(e.target.value)} placeholder="Year / Date" className="px-2.5 py-1.5 text-[12px] font-mono" />
+              </div>
+              <textarea value={affirmation} onChange={(e) => setAffirmation(e.target.value)} placeholder={kind === 'Vision' ? 'Affirmation / Why...' : 'Reflection on achieving this...'} rows={2} className="w-full px-2.5 py-1.5 text-[12px]" />
+              <div className="flex items-center justify-between">
+                <label className="px-2.5 py-1.5 bg-paper border border-hairline rounded font-mono text-[10.5px] cursor-pointer flex items-center gap-1">
+                  <Icon name="image" size={13} /> {image ? 'Photo Ready ✓' : 'Upload Photo (E-Ink)'}
+                  <input type="file" accept="image/*" onChange={(e) => e.target.files?.[0] && resizeImageToDataURL(e.target.files[0], setImage)} className="hidden" />
+                </label>
+                <button type="submit" className="px-3 py-1.5 bg-ink text-paper rounded-lg font-mono text-[11px]">Save</button>
+              </div>
+            </form>
+          )}
+
+          <div className="space-y-3">
+            {list.map((v) => (
+              <div key={v.id} className="border border-hairline rounded-xl overflow-hidden bg-paper">
+                {v.image && <img src={v.image} alt={v.title} className="w-full h-40 object-cover eink-photo border-b border-hairline" />}
+                <div className="p-3.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-[10px] uppercase px-1.5 py-0.5 bg-card rounded">{v.kind} · {v.area} · {v.date}</span>
+                    <button onClick={() => setData((p) => ({ ...p, vision: p.vision.filter((x) => x.id !== v.id) }))} className="text-muted"><Icon name="trash" size={13} /></button>
+                  </div>
+                  <h3 className="font-serif text-[16px] font-semibold mt-1">{v.title}</h3>
+                  {v.affirmation && <p className="text-[12px] text-muted italic mt-1">"{v.affirmation}"</p>}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+    };
+
+    // =========================================================================
+    // 5. GOALS (WOOP)
+    // =========================================================================
+    const GoalsView = ({ data, setData, onBack }) => {
+      const today = getLocalDateStr();
+      const [showForm, setShowForm] = useState(false);
+      const [wish, setWish] = useState('');
+      const [targetDate, setTargetDate] = useState('2026-12-31');
+      const [outcome, setOutcome] = useState('');
+      const [obstacle, setObstacle] = useState('');
+      const [ifThen, setIfThen] = useState('');
+      const [mDraft, setMDraft] = useState({});
+
+      const addGoal = (e) => {
+        e.preventDefault();
+        if (!wish.trim()) return;
+        setData((p) => ({
+          ...p,
+          goals: [{ id: uid(), isPrimary: p.goals.length === 0, wish: wish.trim(), targetDate, outcome, obstacle, ifThen, linkedHabitIds: [], milestones: [{ id: uid(), text: 'First 7-day Step 0 streak', done: false }] }, ...p.goals]
+        }));
+        setWish(''); setOutcome(''); setObstacle(''); setIfThen(''); setShowForm(false);
+      };
+
+      return (
+        <div className="space-y-4">
+          <SubHeader title="Goals (WOOP)" subtitle="Wish · Outcome · Obstacle · Plan" onBack={onBack} right={<button onClick={() => setShowForm(!showForm)} className="px-2.5 py-1.5 text-[11px] font-mono bg-ink text-paper rounded-lg">{showForm ? 'Close' : '+ Goal'}</button>} />
+          {showForm && (
+            <form onSubmit={addGoal} className="border border-ink bg-card rounded-xl p-3 space-y-2">
+              <input value={wish} onChange={(e) => setWish(e.target.value)} placeholder="W — Wish (Goal)..." className="w-full px-2.5 py-1.5 text-[13px]" required />
+              <input type="date" value={targetDate} onChange={(e) => setTargetDate(e.target.value)} className="w-full px-2.5 py-1.5 text-[11px] font-mono" />
+              <input value={outcome} onChange={(e) => setOutcome(e.target.value)} placeholder="O — Outcome..." className="w-full px-2.5 py-1.5 text-[12px]" />
+              <input value={obstacle} onChange={(e) => setObstacle(e.target.value)} placeholder="O — Obstacle..." className="w-full px-2.5 py-1.5 text-[12px]" />
+              <input value={ifThen} onChange={(e) => setIfThen(e.target.value)} placeholder="P — If [obstacle], then [Step 0]..." className="w-full px-2.5 py-1.5 text-[12px]" />
+              <button type="submit" className="w-full py-1.5 bg-ink text-paper rounded-lg font-mono text-[11px]">Save Goal</button>
+            </form>
+          )}
+          <div className="space-y-3">
+            {data.goals.map((g) => {
+              const pct = g.milestones.length ? Math.round((g.milestones.filter((m) => m.done).length / g.milestones.length) * 100) : 0;
+              return (
+                <div key={g.id} className="border border-hairline rounded-xl p-3.5 bg-paper space-y-2.5">
+                  <div className="flex justify-between items-start gap-2">
+                    <div>
+                      <div className="flex items-center gap-2 font-mono text-[10px]">
+                        <span className="text-muted">TARGET {g.targetDate}</span>
+                        {g.isPrimary ? <span className="px-1.5 py-0.5 bg-ink text-paper rounded">#1</span> : <button onClick={() => setData((p) => ({ ...p, goals: p.goals.map((x) => ({ ...x, isPrimary: x.id === g.id })) }))} className="underline text-muted">Set #1</button>}
+                      </div>
+                      <h3 className="text-[14.5px] font-semibold mt-1">{g.wish}</h3>
+                    </div>
+                    <button onClick={() => setData((p) => ({ ...p, goals: p.goals.filter((x) => x.id !== g.id) }))} className="text-muted"><Icon name="trash" size={13} /></button>
+                  </div>
+                  <div className="w-full h-1.5 bg-card rounded-full overflow-hidden"><div className="h-full bg-ink" style={{ width: `${pct}%` }} /></div>
+                  <div className="bg-card rounded-lg p-2.5 text-[11.5px] space-y-1">
+                    {g.outcome && <div><b>Outcome:</b> {g.outcome}</div>}
+                    {g.obstacle && <div><b>Obstacle:</b> {g.obstacle}</div>}
+                    {g.ifThen && <div><b>If-Then:</b> {g.ifThen}</div>}
+                  </div>
+                  <div className="space-y-1">
+                    {g.milestones.map((m) => (
+                      <label key={m.id} className="flex items-center gap-2 text-[12px] cursor-pointer">
+                        <input type="checkbox" checked={m.done} onChange={() => setData((p) => ({ ...p, goals: p.goals.map((x) => x.id !== g.id ? x : { ...x, milestones: x.milestones.map((y) => y.id === m.id ? { ...y, done: !y.done } : y) }) }))} className="accent-[#161616]" />
+                        <span className={m.done ? 'line-through text-muted' : ''}>{m.text}</span>
+                      </label>
+                    ))}
+                    <div className="flex gap-1.5 pt-1">
+                      <input value={mDraft[g.id] || ''} onChange={(e) => setMDraft({ ...mDraft, [g.id]: e.target.value })} placeholder="Add milestone..." className="flex-1 px-2 py-1 text-[11.5px]" />
+                      <button onClick={() => { if (!(mDraft[g.id] || '').trim()) return; setData((p) => ({ ...p, goals: p.goals.map((x) => x.id !== g.id ? x : { ...x, milestones: [...x.milestones, { id: uid(), text: mDraft[g.id].trim(), done: false }] }) })); setMDraft({ ...mDraft, [g.id]: '' }); }} className="px-2 py-1 bg-card border border-hairline rounded font-mono text-[10px]">+ Add</button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      );
+    };
+
+    // =========================================================================
+    // 6. LEARNING
+    // =========================================================================
+    const LearningView = ({ data, setData, onBack }) => {
+      const [showForm, setShowForm] = useState(false);
+      const [title, setTitle] = useState('');
+      const [type, setType] = useState('Book');
+      const [step0, setStep0] = useState('');
+
+      const add = (e) => {
+        e.preventDefault();
+        if (!title.trim()) return;
+        setData((p) => ({ ...p, learning: [{ id: uid(), title: title.trim(), type, status: 'Active', progress: 0, step0: step0.trim(), takeaways: '' }, ...p.learning] }));
+        setTitle(''); setStep0(''); setShowForm(false);
+      };
+
+      return (
+        <div className="space-y-4">
+          <SubHeader title="Learning" subtitle="Books, Courses & Skills" onBack={onBack} right={<button onClick={() => setShowForm(!showForm)} className="px-2.5 py-1.5 text-[11px] font-mono bg-ink text-paper rounded-lg">{showForm ? 'Close' : '+ Item'}</button>} />
+          {showForm && (
+            <form onSubmit={add} className="border border-ink bg-card rounded-xl p-3 space-y-2">
+              <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title..." className="w-full px-2.5 py-1.5 text-[13px]" required />
+              <select value={type} onChange={(e) => setType(e.target.value)} className="w-full px-2.5 py-1.5 text-[12px]"><option>Book</option><option>Course</option><option>Skill</option><option>Topic</option></select>
+              <input value={step0} onChange={(e) => setStep0(e.target.value)} placeholder="Step 0 study cue..." className="w-full px-2.5 py-1.5 text-[12px]" />
+              <button type="submit" className="w-full py-1.5 bg-ink text-paper rounded-lg font-mono text-[11px]">Save</button>
+            </form>
+          )}
+          <div className="space-y-3">
+            {data.learning.map((l) => (
+              <div key={l.id} className="border border-hairline rounded-xl p-3 bg-paper space-y-2">
+                <div className="flex justify-between items-start">
+                  <div>
+                    <span className="font-mono text-[10px] px-1.5 py-0.5 bg-card rounded mr-1.5">{l.type} · {l.status}</span>
+                    <h3 className="text-[14px] font-semibold mt-1">{l.title}</h3>
+                  </div>
+                  <button onClick={() => setData((p) => ({ ...p, learning: p.learning.filter((x) => x.id !== l.id) }))} className="text-muted"><Icon name="trash" size={13} /></button>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input type="range" min="0" max="100" step="5" value={l.progress} onChange={(e) => { const v = Number(e.target.value); setData((p) => ({ ...p, learning: p.learning.map((x) => x.id === l.id ? { ...x, progress: v, status: v === 100 ? 'Done' : v > 0 ? 'Active' : 'To Start' } : x) })); }} className="flex-1 accent-[#161616]" />
+                  <span className="font-mono text-[11px] w-9 text-right">{l.progress}%</span>
+                </div>
+                {l.step0 && <div className="text-[11.5px] bg-card px-2 py-1 rounded"><b>Step 0:</b> {l.step0}</div>}
+                <textarea value={l.takeaways} onChange={(e) => setData((p) => ({ ...p, learning: p.learning.map((x) => x.id === l.id ? { ...x, takeaways: e.target.value } : x) }))} placeholder="Key takeaways..." rows={2} className="w-full px-2 py-1 text-[12px]" />
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+    };
+
+    // =========================================================================
+    // 7. STEP 0 HABITS (STREAKS + AMOUNT/TIME STEPPER + MONOCHROME CREATOR)
+    // =========================================================================
+    const HabitsView = ({ data, setData, onBack }) => {
+      const today = getLocalDateStr();
+      const last7 = getLastNDates(7);
+      const mvd = data.settings.mvdMode;
+      const [showForm, setShowForm] = useState(false);
+
+      const list = mvd ? data.habits.filter((h) => h.essentialMVD) : data.habits;
+
+      const cycleHabit = (id, dateStr) => {
+        setData((p) => ({
+          ...p,
+          habits: p.habits.map((h) => h.id !== id ? h : { ...h, history: { ...h.history, [dateStr]: ((h.history[dateStr] || 0) + 1) % 3 } })
+        }));
+      };
+
+      const bumpProgress = (id, delta) => {
+        setData((p) => ({
+          ...p,
+          habits: p.habits.map((h) => {
+            if (h.id !== id) return h;
+            const cur = (h.progressByDate?.[today] || 0) + delta;
+            const clamped = Math.max(0, cur);
+            const nextStage = clamped >= (h.dailyGoal || 1) ? 2 : clamped > 0 ? 1 : 0;
+            return { ...h, progressByDate: { ...(h.progressByDate || {}), [today]: clamped }, history: { ...h.history, [today]: nextStage } };
+          })
+        }));
+      };
+
+      const handleCreate = (payload) => {
+        setData((p) => ({ ...p, habits: [...p.habits, { id: uid(), ...payload, progressByDate: {}, history: {} }] }));
+        setShowForm(false);
+      };
+
+      return (
+        <div className="space-y-4">
+          <SubHeader title="Step 0 Habits" subtitle="○ Start · ◐ Step 0 · ● Full · Streaks" onBack={onBack} right={<button onClick={() => setShowForm(!showForm)} className="px-2.5 py-1.5 text-[11px] font-mono bg-ink text-paper rounded-lg">{showForm ? 'Close' : '+ Habit'}</button>} />
+          {showForm && <AdvancedCreatorForm mode="habit" onSave={handleCreate} onCancel={() => setShowForm(false)} />}
+
+          <div className="space-y-3">
+            {list.map((h) => {
+              const st = getStreakStats(h.history);
+              const todayProg = h.progressByDate?.[today] || 0;
+              const savedTotal = (h.moneySavedPerDay || 0) * st.totalDays;
+              return (
+                <div key={h.id} className="border border-hairline rounded-xl p-3.5 bg-paper space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <Step0Circle stage={h.history[today] || 0} onClick={() => cycleHabit(h.id, today)} size={24} />
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[14px] font-semibold">{h.emoji || '⚡'} {h.title}</span>
+                          <span className="font-mono text-[9.5px] px-1.5 py-0.5 bg-card rounded">{h.type || 'Build'}</span>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5 mt-1 font-mono text-[10px] text-muted">
+                          <span className="text-ink font-semibold">🔥 {st.current}d</span>
+                          <span>Best {st.best}d</span>
+                          {h.when && <span>· {h.when}</span>}
+                          {savedTotal > 0 && <span className="text-ink font-semibold">· Saved {formatINR(savedTotal)}</span>}
+                        </div>
+                        <div className="text-[11.5px] mt-1"><span className="font-mono text-[9.5px] text-muted uppercase mr-1">◐ Step 0:</span>{h.step0}</div>
+                        {!mvd && <div className="text-[11px] text-muted"><span className="font-mono text-[9.5px] uppercase mr-1">● Main:</span>{h.mainAction}</div>}
+                      </div>
+                    </div>
+                    <button onClick={() => setData((p) => ({ ...p, habits: p.habits.filter((x) => x.id !== h.id) }))} className="text-muted"><Icon name="trash" size={13} /></button>
+                  </div>
+
+                  {(h.trackAs === 'Amount' || h.trackAs === 'Time') && (
+                    <div className="flex items-center justify-between bg-card rounded-lg px-2.5 py-1.5">
+                      <span className="font-mono text-[11px]">{todayProg} / {h.dailyGoal} {h.unit}</span>
+                      <div className="flex gap-1.5">
+                        <button onClick={() => bumpProgress(h.id, h.trackAs === 'Time' ? -5 : -1)} className="w-7 h-6 border border-hairline bg-paper rounded font-mono text-xs">−</button>
+                        <button onClick={() => bumpProgress(h.id, h.trackAs === 'Time' ? 5 : 1)} className="w-7 h-6 bg-ink text-paper rounded font-mono text-xs">+</button>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="pt-2 border-t border-hairline flex items-center justify-between">
+                    <span className="font-mono text-[9.5px] text-muted uppercase">7-Day Log</span>
+                    <div className="flex gap-2">
+                      {last7.map((d) => {
+                        const s = h.history[d] || 0;
+                        return (
+                          <button key={d} onClick={() => cycleHabit(h.id, d)} className="flex flex-col items-center gap-0.5">
+                            <span className="font-mono text-[9px] text-muted">{formatShortDay(d)}</span>
+                            <svg width="14" height="14" viewBox="0 0 24 24">
+                              <circle cx="12" cy="12" r="9" fill="#F3F2EC" stroke="#161616" strokeWidth="2" />
+                              {s === 1 && <path d="M12 3 A9 9 0 0 0 12 21 Z" fill="#161616" />}
+                              {s === 2 && <circle cx="12" cy="12" r="9" fill="#161616" />}
+                            </svg>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      );
+    };
+
+    // =========================================================================
+    // 8. WELLNESS (ALL BARS + BOX BREATHING PACER + MEDS + SKINCARE)
+    // =========================================================================
+    const WellnessView = ({ data, setData, onBack }) => {
+      const today = getLocalDateStr();
+      const entry = data.wellness.byDate[today] || { water: 0, sleep: 7, workoutMins: 0, workoutType: 'Walk / Run', nutritionScore: 0, breathingMins: 0, energy: 3, mood: 3 };
+      const [medInput, setMedInput] = useState('');
+      const [routineInput, setRoutineInput] = useState('');
+      const [breathingOn, setBreathingOn] = useState(false);
+      const [breathSec, setBreathSec] = useState(0);
+
+      useEffect(() => {
+        if (!breathingOn) return;
+        const id = setInterval(() => setBreathSec((s) => (s + 1) % 16), 1000);
+        return () => clearInterval(id);
+      }, [breathingOn]);
+
+      const breathPhase = breathSec < 4 ? 'INHALE (4s)' : breathSec < 8 ? 'HOLD (4s)' : breathSec < 12 ? 'EXHALE (4s)' : 'HOLD (4s)';
+
+      const update = (patch) => setData((p) => ({ ...p, wellness: { ...p.wellness, byDate: { ...p.wellness.byDate, [today]: { ...entry, ...patch } } } }));
+      const medsPct = data.wellness.meds.length ? Math.round((data.wellness.meds.filter((m) => m.done).length / data.wellness.meds.length) * 100) : 0;
+
+      const BarRow = ({ label, value, max, unit, onDec, onInc }) => {
+        const pct = Math.min(100, Math.round((value / Math.max(1, max)) * 100));
+        return (
+          <div className="border border-hairline rounded-xl p-3 bg-paper space-y-1.5">
+            <div className="flex items-center justify-between text-[12px]">
+              <span className="font-mono text-[11px] uppercase font-semibold">{label}</span>
+              <div className="flex items-center gap-2">
+                <span className="font-mono text-[11.5px]">{value} / {max} {unit}</span>
+                <button onClick={onDec} className="w-6 h-6 border border-hairline rounded font-mono">−</button>
+                <button onClick={onInc} className="w-6 h-6 bg-ink text-paper rounded font-mono">+</button>
+              </div>
+            </div>
+            <div className="w-full h-2 bg-card border border-hairline rounded-full overflow-hidden"><div className="h-full bg-ink" style={{ width: `${pct}%` }} /></div>
+          </div>
+        );
+      };
+
+      return (
+        <div className="space-y-3">
+          <SubHeader title="Wellness" subtitle={`All Health Pillars · ${formatReadableDate(today)}`} onBack={onBack} />
+
+          <BarRow label="Water Intake" value={entry.water} max={8} unit="glasses" onDec={() => update({ water: Math.max(0, entry.water - 1) })} onInc={() => update({ water: Math.min(14, entry.water + 1) })} />
+          <BarRow label="Sleep" value={entry.sleep} max={8} unit="hrs" onDec={() => update({ sleep: Math.max(0, Number((entry.sleep - 0.5).toFixed(1))) })} onInc={() => update({ sleep: Math.min(14, Number((entry.sleep + 0.5).toFixed(1))) })} />
+          <BarRow label="Workout / Movement" value={entry.workoutMins} max={45} unit="mins" onDec={() => update({ workoutMins: Math.max(0, entry.workoutMins - 5) })} onInc={() => update({ workoutMins: entry.workoutMins + 5 })} />
+          <BarRow label="Nutrition Quality" value={entry.nutritionScore} max={4} unit="clean meals" onDec={() => update({ nutritionScore: Math.max(0, entry.nutritionScore - 1) })} onInc={() => update({ nutritionScore: Math.min(4, entry.nutritionScore + 1) })} />
+          <BarRow label="Breathing & Mindfulness" value={entry.breathingMins} max={15} unit="mins" onDec={() => update({ breathingMins: Math.max(0, entry.breathingMins - 2) })} onInc={() => update({ breathingMins: entry.breathingMins + 2 })} />
+
+          {/* 4-4-4-4 BOX BREATHING VISUAL PACER */}
+          <div className="border border-ink bg-card rounded-xl p-3 flex items-center justify-between">
+            <div>
+              <div className="font-mono text-[10px] uppercase text-muted">4-4-4-4 Box Breathing Pacer</div>
+              <div className="font-mono text-[14px] font-semibold mt-0.5">{breathingOn ? `${breathPhase} · ${(breathSec % 4) + 1}` : 'Tap Start for calm focus'}</div>
+            </div>
+            <button onClick={() => { setBreathingOn(!breathingOn); setBreathSec(0); }} className="px-3 py-1.5 bg-ink text-paper rounded-lg font-mono text-[11px]">
+              {breathingOn ? 'Stop' : 'Start'}
+            </button>
+          </div>
+
+          {/* MEDICATION & SUPPLEMENTS */}
+          <div className="border border-hairline rounded-xl p-3 bg-paper space-y-2">
+            <div className="flex justify-between font-mono text-[11px] uppercase font-semibold">
+              <span>Medication & Supplements</span><span>{medsPct}%</span>
+            </div>
+            <div className="w-full h-1.5 bg-card rounded-full overflow-hidden"><div className="h-full bg-ink" style={{ width: `${medsPct}%` }} /></div>
+            {data.wellness.meds.map((m) => (
+              <div key={m.id} className="flex items-center justify-between text-[12.5px]">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input type="checkbox" checked={m.done} onChange={() => setData((p) => ({ ...p, wellness: { ...p.wellness, meds: p.wellness.meds.map((x) => x.id === m.id ? { ...x, done: !x.done } : x) } }))} className="accent-[#161616]" />
+                  <span className={m.done ? 'line-through text-muted' : ''}>{m.label}</span>
+                </label>
+                <button onClick={() => setData((p) => ({ ...p, wellness: { ...p.wellness, meds: p.wellness.meds.filter((x) => x.id !== m.id) } }))} className="text-muted"><Icon name="trash" size={12} /></button>
+              </div>
+            ))}
+            <div className="flex gap-1.5 pt-1">
+              <input value={medInput} onChange={(e) => setMedInput(e.target.value)} placeholder="Add supplement/med..." className="flex-1 px-2 py-1 text-[11.5px]" />
+              <button onClick={() => { if (!medInput.trim()) return; setData((p) => ({ ...p, wellness: { ...p.wellness, meds: [...p.wellness.meds, { id: uid(), label: medInput.trim(), done: false }] } })); setMedInput(''); }} className="px-2.5 py-1 bg-ink text-paper rounded font-mono text-[10.5px]">Add</button>
+            </div>
+          </div>
+
+          {/* ENERGY & MOOD + SKINCARE */}
+          <div className="grid grid-cols-2 gap-2">
+            {[{ k: 'energy', label: 'Energy (1–5)' }, { k: 'mood', label: 'Mood (1–5)' }].map((item) => (
+              <div key={item.k} className="border border-hairline rounded-xl p-2.5 bg-paper">
+                <div className="font-mono text-[10px] uppercase text-muted mb-1.5">{item.label}</div>
+                <div className="flex gap-1">
+                  {[1,2,3,4,5].map((n) => (
+                    <button key={n} onClick={() => update({ [item.k]: n })} className={`flex-1 h-7 rounded border font-mono text-[11px] ${entry[item.k] === n ? 'bg-ink text-paper border-ink' : 'border-hairline'}`}>{n}</button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="border border-hairline rounded-xl p-3 bg-paper space-y-2">
+            <div className="font-mono text-[11px] uppercase font-semibold">Self-Care & Skincare</div>
+            {data.wellness.routine.map((r) => (
+              <div key={r.id} className="flex items-center justify-between text-[12.5px]">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input type="checkbox" checked={r.done} onChange={() => setData((p) => ({ ...p, wellness: { ...p.wellness, routine: p.wellness.routine.map((x) => x.id === r.id ? { ...x, done: !x.done } : x) } }))} className="accent-[#161616]" />
+                  <span className={r.done ? 'line-through text-muted' : ''}>{r.label}</span>
+                </label>
+                <button onClick={() => setData((p) => ({ ...p, wellness: { ...p.wellness, routine: p.wellness.routine.filter((x) => x.id !== r.id) } }))} className="text-muted"><Icon name="trash" size={12} /></button>
+              </div>
+            ))}
+            <div className="flex gap-1.5 pt-1">
+              <input value={routineInput} onChange={(e) => setRoutineInput(e.target.value)} placeholder="Add self-care step..." className="flex-1 px-2 py-1 text-[11.5px]" />
+              <button onClick={() => { if (!routineInput.trim()) return; setData((p) => ({ ...p, wellness: { ...p.wellness, routine: [...p.wellness.routine, { id: uid(), label: routineInput.trim(), done: false }] } })); setRoutineInput(''); }} className="px-2.5 py-1 bg-ink text-paper rounded font-mono text-[10.5px]">Add</button>
+            </div>
+          </div>
+        </div>
+      );
+    };
+
+    // =========================================================================
+    // 9. MEALS & HOME (NUTRITION + MINERALS + HOME MANAGEMENT)
+    // =========================================================================
+    const MealsHomeView = ({ data, setData, onBack }) => {
+      const [dateStr, setDateStr] = useState(getLocalDateStr());
+      const [grocInput, setGrocInput] = useState('');
+      const emptySlot = { food: '', protein: 0, cal: 0, fiber: 0, minerals: [] };
+      const dayMeal = data.meals.byDate[dateStr] || { prepStep0: '', breakfast: emptySlot, lunch: emptySlot, snack: emptySlot, dinner: emptySlot };
+
+      const slots = ['breakfast', 'lunch', 'snack', 'dinner'];
+      const totals = slots.reduce((acc, k) => {
+        const s = dayMeal[k] || emptySlot;
+        acc.protein += Number(s.protein || 0);
+        acc.cal += Number(s.cal || 0);
+        acc.fiber += Number(s.fiber || 0);
+        (s.minerals || []).forEach((m) => acc.minerals.add(m));
+        return acc;
+      }, { protein: 0, cal: 0, fiber: 0, minerals: new Set() });
+
+      const updateSlot = (slotKey, patch) => {
+        const cur = dayMeal[slotKey] || emptySlot;
+        setData((p) => ({
+          ...p,
+          meals: { ...p.meals, byDate: { ...p.meals.byDate, [dateStr]: { ...dayMeal, [slotKey]: { ...cur, ...patch } } } }
+        }));
+      };
+
+      const toggleMineral = (slotKey, m) => {
+        const cur = dayMeal[slotKey]?.minerals || [];
+        const next = cur.includes(m) ? cur.filter((x) => x !== m) : [...cur, m];
+        updateSlot(slotKey, { minerals: next });
+      };
+
+      return (
+        <div className="space-y-4">
+          <SubHeader title="Meals & Home" subtitle="Nutrition, Minerals & Home Reset" onBack={onBack} />
+
+          <div className="flex items-center justify-between border border-hairline rounded-xl px-3 py-2 bg-card">
+            <button onClick={() => setDateStr(addDays(dateStr, -1))}><Icon name="chevronLeft" size={15} /></button>
+            <span className="font-mono text-[12px] font-semibold">{formatReadableDate(dateStr)}</span>
+            <button onClick={() => setDateStr(addDays(dateStr, 1))}><Icon name="chevronRight" size={15} /></button>
+          </div>
+
+          {/* DAILY NUTRITION & MINERALS SUMMARY */}
+          <div className="border border-ink bg-card rounded-xl p-3 space-y-2">
+            <div className="grid grid-cols-3 gap-2 text-center font-mono">
+              <div><div className="text-[9.5px] text-muted">PROTEIN</div><div className="text-[14px] font-semibold">{totals.protein}g</div></div>
+              <div><div className="text-[9.5px] text-muted">CALORIES</div><div className="text-[14px] font-semibold">{totals.cal}</div></div>
+              <div><div className="text-[9.5px] text-muted">FIBER</div><div className="text-[14px] font-semibold">{totals.fiber}g</div></div>
+            </div>
+            <div className="pt-1.5 border-t border-hairline">
+              <div className="flex justify-between font-mono text-[10px] mb-1"><span>MINERALS & VITAMINS</span><span>{totals.minerals.size}/{MINERALS_LIST.length}</span></div>
+              <div className="w-full h-1.5 bg-paper rounded-full overflow-hidden"><div className="h-full bg-ink" style={{ width: `${Math.round((totals.minerals.size / MINERALS_LIST.length) * 100)}%` }} /></div>
+            </div>
+          </div>
+
+          {/* MEAL SLOTS */}
+          <div className="space-y-2.5">
+            {slots.map((k) => {
+              const s = dayMeal[k] || emptySlot;
+              return (
+                <div key={k} className="border border-hairline rounded-xl p-3 bg-paper space-y-2">
+                  <div className="font-mono text-[10.5px] uppercase font-semibold">{k}</div>
+                  <input value={s.food} onChange={(e) => updateSlot(k, { food: e.target.value })} placeholder={`Log ${k}...`} className="w-full px-2.5 py-1.5 text-[12.5px]" />
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <input type="number" value={s.protein || ''} onChange={(e) => updateSlot(k, { protein: Number(e.target.value) })} placeholder="Prot (g)" className="px-2 py-1 text-[11px] font-mono" />
+                    <input type="number" value={s.cal || ''} onChange={(e) => updateSlot(k, { cal: Number(e.target.value) })} placeholder="Kcal" className="px-2 py-1 text-[11px] font-mono" />
+                    <input type="number" value={s.fiber || ''} onChange={(e) => updateSlot(k, { fiber: Number(e.target.value) })} placeholder="Fiber (g)" className="px-2 py-1 text-[11px] font-mono" />
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {MINERALS_LIST.map((m) => (
+                      <button key={m} type="button" onClick={() => toggleMineral(k, m)} className={`px-1.5 py-0.5 rounded font-mono text-[9.5px] border ${(s.minerals || []).includes(m) ? 'bg-ink text-paper border-ink' : 'bg-card border-hairline text-muted'}`}>{m}</button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* HOME SECTION */}
+          <div className="pt-3 border-t border-ink space-y-3">
+            <div className="font-mono text-[11px] uppercase tracking-wider font-semibold">Home Management & Aesthetic Reset</div>
+
+            <div className="border border-hairline rounded-xl p-3 bg-paper space-y-1.5">
+              <div className="font-mono text-[10px] uppercase text-muted">Daily Home Reset</div>
+              {data.home.dailyReset.map((it) => (
+                <label key={it.id} className="flex items-center gap-2 text-[12.5px] cursor-pointer">
+                  <input type="checkbox" checked={it.done} onChange={() => setData((p) => ({ ...p, home: { ...p.home, dailyReset: p.home.dailyReset.map((x) => x.id === it.id ? { ...x, done: !x.done } : x) } }))} className="accent-[#161616]" />
+                  <span className={it.done ? 'line-through text-muted' : ''}>{it.label}</span>
+                </label>
+              ))}
+            </div>
+
+            <div className="border border-hairline rounded-xl p-3 bg-paper space-y-1.5">
+              <div className="font-mono text-[10px] uppercase text-muted">Home Essentials & Groceries</div>
+              {data.home.groceries.map((g) => (
+                <div key={g.id} className="flex items-center justify-between text-[12.5px]">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" checked={g.done} onChange={() => setData((p) => ({ ...p, home: { ...p.home, groceries: p.home.groceries.map((x) => x.id === g.id ? { ...x, done: !x.done } : x) } }))} className="accent-[#161616]" />
+                    <span className={g.done ? 'line-through text-muted' : ''}>{g.item}</span>
+                  </label>
+                  <button onClick={() => setData((p) => ({ ...p, home: { ...p.home, groceries: p.home.groceries.filter((x) => x.id !== g.id) } }))} className="text-muted"><Icon name="trash" size={12} /></button>
+                </div>
+              ))}
+              <div className="flex gap-1.5 pt-1">
+                <input value={grocInput} onChange={(e) => setGrocInput(e.target.value)} placeholder="Add grocery / home item..." className="flex-1 px-2 py-1 text-[11.5px]" />
+                <button onClick={() => { if (!grocInput.trim()) return; setData((p) => ({ ...p, home: { ...p.home, groceries: [...p.home.groceries, { id: uid(), item: grocInput.trim(), done: false }] } })); setGrocInput(''); }} className="px-2.5 py-1 bg-ink text-paper rounded font-mono text-[10.5px]">Add</button>
+              </div>
+            </div>
+
+            <div className="border border-hairline rounded-xl p-3 bg-paper space-y-1.5">
+              <div className="font-mono text-[10px] uppercase text-muted">Weekly Aesthetic & Maintenance</div>
+              {data.home.maintenance.map((m) => (
+                <label key={m.id} className="flex items-center gap-2 text-[12.5px] cursor-pointer">
+                  <input type="checkbox" checked={m.done} onChange={() => setData((p) => ({ ...p, home: { ...p.home, maintenance: p.home.maintenance.map((x) => x.id === m.id ? { ...x, done: !x.done } : x) } }))} className="accent-[#161616]" />
+                  <span className={m.done ? 'line-through text-muted' : ''}>{m.label}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+        </div>
+      );
+    };
+
+    // =========================================================================
+    // 10. TRAVELS
+    // =========================================================================
+    const TravelsView = ({ data, setData, onBack }) => {
+      const [showForm, setShowForm] = useState(false);
+      const [dest, setDest] = useState('');
+      const [dates, setDates] = useState('');
+      const [budget, setBudget] = useState('');
+      const [itinerary, setItinerary] = useState('');
+      const [packIn, setPackIn] = useState({});
+
+      const addTrip = (e) => {
+        e.preventDefault();
+        if (!dest.trim()) return;
+        setData((p) => ({ ...p, travels: [{ id: uid(), destination: dest.trim(), dates: dates || 'Upcoming', budget: Number(budget) || 0, itinerary, packing: [] }, ...p.travels] }));
+        setDest(''); setDates(''); setBudget(''); setItinerary(''); setShowForm(false);
+      };
+
+      return (
+        <div className="space-y-4">
+          <SubHeader title="Travels" subtitle="Trips, ₹ Budgets & Packing" onBack={onBack} right={<button onClick={() => setShowForm(!showForm)} className="px-2.5 py-1.5 text-[11px] font-mono bg-ink text-paper rounded-lg">{showForm ? 'Close' : '+ Trip'}</button>} />
+          {showForm && (
+            <form onSubmit={addTrip} className="border border-ink bg-card rounded-xl p-3 space-y-2">
+              <input value={dest} onChange={(e) => setDest(e.target.value)} placeholder="Destination..." className="w-full px-2.5 py-1.5 text-[13px]" required />
+              <div className="grid grid-cols-2 gap-2">
+                <input value={dates} onChange={(e) => setDates(e.target.value)} placeholder="Dates" className="px-2.5 py-1.5 text-[12px]" />
+                <input type="number" value={budget} onChange={(e) => setBudget(e.target.value)} placeholder="Budget ₹" className="px-2.5 py-1.5 text-[12px] font-mono" />
+              </div>
+              <textarea value={itinerary} onChange={(e) => setItinerary(e.target.value)} placeholder="Itinerary..." rows={2} className="w-full px-2.5 py-1.5 text-[12px]" />
+              <button type="submit" className="w-full py-1.5 bg-ink text-paper rounded-lg font-mono text-[11px]">Save Trip</button>
+            </form>
+          )}
+          {data.travels.map((tr) => (
+            <div key={tr.id} className="border border-hairline rounded-xl p-3.5 bg-paper space-y-2.5">
+              <div className="flex justify-between">
+                <div><h3 className="font-serif text-[16px] font-semibold">{tr.destination}</h3><div className="font-mono text-[10.5px] text-muted">{tr.dates} · {formatINR(tr.budget)}</div></div>
+                <button onClick={() => setData((p) => ({ ...p, travels: p.travels.filter((x) => x.id !== tr.id) }))} className="text-muted"><Icon name="trash" size={13} /></button>
+              </div>
+              {tr.itinerary && <div className="bg-card p-2 rounded text-[12px] whitespace-pre-line">{tr.itinerary}</div>}
+              <div className="space-y-1">
+                {tr.packing.map((pk) => (
+                  <label key={pk.id} className="flex items-center gap-2 text-[12px] cursor-pointer">
+                    <input type="checkbox" checked={pk.done} onChange={() => setData((p) => ({ ...p, travels: p.travels.map((x) => x.id !== tr.id ? x : { ...x, packing: x.packing.map((y) => y.id === pk.id ? { ...y, done: !y.done } : y) }) }))} className="accent-[#161616]" />
+                    <span className={pk.done ? 'line-through text-muted' : ''}>{pk.text}</span>
+                  </label>
+                ))}
+                <div className="flex gap-1.5 pt-1">
+                  <input value={packIn[tr.id] || ''} onChange={(e) => setPackIn({ ...packIn, [tr.id]: e.target.value })} placeholder="Add packing item..." className="flex-1 px-2 py-1 text-[11.5px]" />
+                  <button onClick={() => { if (!(packIn[tr.id] || '').trim()) return; setData((p) => ({ ...p, travels: p.travels.map((x) => x.id !== tr.id ? x : { ...x, packing: [...x.packing, { id: uid(), text: packIn[tr.id].trim(), done: false }] }) })); setPackIn({ ...packIn, [tr.id]: '' }); }} className="px-2 py-1 bg-card border border-hairline rounded font-mono text-[10px]">+ Add</button>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      );
+    };
+
+    // =========================================================================
+    // 11. LIVING, EXPERIENCE & MEMORIES (DAILY 30 PHOTO CLICK GOAL)
+    // =========================================================================
+    const LivingView = ({ data, setData, onBack }) => {
+      const today = getLocalDateStr();
+      const photos = data.living.photoClicksByDate[today] || 0;
+      const pct = Math.min(100, Math.round((photos / 30) * 100));
+      const moment = data.living.momentsByDate[today] || { vibe: '', aesthetic: '', joy: '' };
+
+      const [expTitle, setExpTitle] = useState('');
+      const [expRating, setExpRating] = useState(5);
+      const [memTitle, setMemTitle] = useState('');
+      const [memStory, setMemStory] = useState('');
+      const [memImg, setMemImg] = useState('');
+
+      const bumpPhotos = (d) => setData((p) => ({ ...p, living: { ...p.living, photoClicksByDate: { ...p.living.photoClicksByDate, [today]: Math.max(0, photos + d) } } }));
+      const updateMoment = (patch) => setData((p) => ({ ...p, living: { ...p.living, momentsByDate: { ...p.living.momentsByDate, [today]: { ...moment, ...patch } } } }));
+
+      const photoStreak = useMemo(() => {
+        const hist = {};
+        Object.entries(data.living.photoClicksByDate || {}).forEach(([k, v]) => { if (v >= 30) hist[k] = 2; });
+        return getStreakStats(hist).current;
+      }, [data.living.photoClicksByDate]);
+
+      return (
+        <div className="space-y-4">
+          <SubHeader title="Living & Memories" subtitle="Daily 30 Photo Goal · Moments · Vault" onBack={onBack} />
+
+          {/* DAILY 30 PHOTO CLICK GOAL */}
+          <div className="border border-ink bg-card rounded-xl p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="font-mono text-[11px] uppercase font-semibold">📸 Daily 30 Photo Click Goal</span>
+              <span className="font-mono text-[10.5px]">🔥 {photoStreak}d streak</span>
+            </div>
+            <div className="flex items-baseline justify-between">
+              <span className="font-mono text-[28px] font-semibold leading-none">{photos} <span className="text-[14px] text-muted">/ 30</span></span>
+              <div className="flex gap-1.5">
+                <button onClick={() => bumpPhotos(-1)} className="px-2.5 py-1 bg-paper border border-hairline rounded font-mono text-xs">−1</button>
+                <button onClick={() => bumpPhotos(1)} className="px-2.5 py-1 bg-ink text-paper rounded font-mono text-xs">+1</button>
+                <button onClick={() => bumpPhotos(5)} className="px-2.5 py-1 bg-ink text-paper rounded font-mono text-xs">+5</button>
+              </div>
+            </div>
+            <div className="w-full h-2 bg-paper border border-hairline rounded-full overflow-hidden"><div className="h-full bg-ink" style={{ width: `${pct}%` }} /></div>
+            <label className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-paper border border-hairline rounded font-mono text-[10px] cursor-pointer">
+              <Icon name="image" size={12} /> Upload Today's Highlight Photo
+              <input type="file" accept="image/*" onChange={(e) => e.target.files?.[0] && resizeImageToDataURL(e.target.files[0], (img) => setData((p) => ({ ...p, living: { ...p.living, highlightPhotos: [{ id: uid(), date: today, image: img }, ...p.living.highlightPhotos].slice(0, 6) } })))} className="hidden" />
+            </label>
+            {data.living.highlightPhotos.length > 0 && (
+              <div className="grid grid-cols-3 gap-1.5 pt-1">
+                {data.living.highlightPhotos.map((ph) => (
+                  <img key={ph.id} src={ph.image} alt="Highlight" className="w-full h-20 object-cover rounded border border-hairline eink-photo" />
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* LIVING MOMENTS */}
+          <div className="border border-hairline rounded-xl p-3 bg-paper space-y-2">
+            <div className="font-mono text-[10.5px] uppercase font-semibold">Today's Living Moments</div>
+            <input value={moment.vibe} onChange={(e) => updateMoment({ vibe: e.target.value })} placeholder="Today's vibe..." className="w-full px-2.5 py-1.5 text-[12px]" />
+            <input value={moment.aesthetic} onChange={(e) => updateMoment({ aesthetic: e.target.value })} placeholder="Aesthetic highlight..." className="w-full px-2.5 py-1.5 text-[12px]" />
+            <input value={moment.joy} onChange={(e) => updateMoment({ joy: e.target.value })} placeholder="Simple joy..." className="w-full px-2.5 py-1.5 text-[12px]" />
+          </div>
+
+          {/* EXPERIENCES LOG */}
+          <div className="border border-hairline rounded-xl p-3 bg-paper space-y-2">
+            <div className="font-mono text-[10.5px] uppercase font-semibold">Experiences Log</div>
+            <div className="flex gap-1.5">
+              <input value={expTitle} onChange={(e) => setExpTitle(e.target.value)} placeholder="New experience / adventure..." className="flex-1 px-2 py-1.5 text-[12px]" />
+              <select value={expRating} onChange={(e) => setExpRating(Number(e.target.value))} className="px-1.5 py-1.5 font-mono text-[11px]">{[5,4,3,2,1].map(r => <option key={r} value={r}>{r}★</option>)}</select>
+              <button onClick={() => { if (!expTitle.trim()) return; setData((p) => ({ ...p, living: { ...p.living, experiences: [{ id: uid(), date: today, title: expTitle.trim(), rating: expRating }, ...p.living.experiences] } })); setExpTitle(''); }} className="px-2.5 py-1.5 bg-ink text-paper rounded font-mono text-[11px]">Add</button>
+            </div>
+            {data.living.experiences.map((ex) => (
+              <div key={ex.id} className="flex justify-between items-center py-1.5 border-t border-hairline text-[12px]">
+                <div><div className="font-medium">{ex.title}</div><div className="font-mono text-[10px] text-muted">{ex.date} · {'★'.repeat(ex.rating)}</div></div>
+                <button onClick={() => setData((p) => ({ ...p, living: { ...p.living, experiences: p.living.experiences.filter((x) => x.id !== ex.id) } }))} className="text-muted"><Icon name="trash" size={12} /></button>
+              </div>
+            ))}
+          </div>
+
+          {/* MEMORIES VAULT */}
+          <div className="border border-hairline rounded-xl p-3 bg-paper space-y-2">
+            <div className="font-mono text-[10.5px] uppercase font-semibold">Memories Vault</div>
+            <input value={memTitle} onChange={(e) => setMemTitle(e.target.value)} placeholder="Memory title..." className="w-full px-2.5 py-1.5 text-[12px]" />
+            <textarea value={memStory} onChange={(e) => setMemStory(e.target.value)} placeholder="Story..." rows={2} className="w-full px-2.5 py-1.5 text-[12px]" />
+            <div className="flex justify-between items-center">
+              <label className="px-2 py-1 bg-card border border-hairline rounded font-mono text-[10px] cursor-pointer">
+                {memImg ? 'Photo Ready ✓' : '+ Grayscale Photo'}
+                <input type="file" accept="image/*" onChange={(e) => e.target.files?.[0] && resizeImageToDataURL(e.target.files[0], setMemImg)} className="hidden" />
+              </label>
+              <button onClick={() => { if (!memTitle.trim()) return; setData((p) => ({ ...p, living: { ...p.living, memories: [{ id: uid(), date: today, title: memTitle.trim(), story: memStory.trim(), image: memImg }, ...p.living.memories] } })); setMemTitle(''); setMemStory(''); setMemImg(''); }} className="px-3 py-1 bg-ink text-paper rounded font-mono text-[11px]">Save Memory</button>
+            </div>
+            <div className="space-y-2 pt-1">
+              {data.living.memories.map((m) => (
+                <div key={m.id} className="border border-hairline rounded-lg p-2.5 bg-card space-y-1">
+                  {m.image && <img src={m.image} alt={m.title} className="w-full h-32 object-cover rounded eink-photo mb-1" />}
+                  <div className="flex justify-between"><span className="font-semibold text-[12.5px]">{m.title}</span><span className="font-mono text-[10px] text-muted">{m.date}</span></div>
+                  <p className="text-[11.5px] text-muted">{m.story}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      );
+    };
+
+    // =========================================================================
+    // 12. HOBBIES & ACTIVITIES
+    // =========================================================================
+    const HobbiesView = ({ data, setData, onBack }) => {
+      const today = getLocalDateStr();
+      const [name, setName] = useState('');
+      const [cat, setCat] = useState('Art');
+      const [sessNote, setSessNote] = useState({});
+
+      const addHobby = (e) => {
+        e.preventDefault();
+        if (!name.trim()) return;
+        setData((p) => ({ ...p, hobbies: [...p.hobbies, { id: uid(), name: name.trim(), category: cat, streak: 0, sessions: [] }] }));
+        setName('');
+      };
+
+      const logSession = (id) => {
+        const note = (sessNote[id] || '30m session').trim();
+        setData((p) => ({
+          ...p,
+          hobbies: p.hobbies.map((h) => h.id !== id ? h : { ...h, streak: h.streak + 1, sessions: [{ id: uid(), date: today, mins: 30, note }, ...h.sessions] })
+        }));
+        setSessNote({ ...sessNote, [id]: '' });
+      };
+
+      return (
+        <div className="space-y-4">
+          <SubHeader title="Hobbies & Activities" subtitle="Drawing, Sports & Joyful Craft" onBack={onBack} />
+          <form onSubmit={addHobby} className="flex gap-1.5">
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Add hobby (Music, Chess, Swim)..." className="flex-1 px-2.5 py-1.5 text-[12px]" />
+            <input value={cat} onChange={(e) => setCat(e.target.value)} placeholder="Tag" className="w-20 px-2 py-1.5 text-[11px]" />
+            <button type="submit" className="px-3 py-1.5 bg-ink text-paper rounded font-mono text-[11px]">Add</button>
+          </form>
+          <div className="space-y-3">
+            {data.hobbies.map((h) => (
+              <div key={h.id} className="border border-hairline rounded-xl p-3 bg-paper space-y-2">
+                <div className="flex justify-between items-center">
+                  <div><span className="font-mono text-[10px] px-1.5 py-0.5 bg-card rounded mr-1.5">{h.category}</span><span className="font-semibold text-[13.5px]">{h.name}</span></div>
+                  <div className="flex items-center gap-2"><span className="font-mono text-[10.5px]">🔥 {h.streak}</span><button onClick={() => setData((p) => ({ ...p, hobbies: p.hobbies.filter((x) => x.id !== h.id) }))} className="text-muted"><Icon name="trash" size={12} /></button></div>
+                </div>
+                <div className="flex gap-1.5">
+                  <input value={sessNote[h.id] || ''} onChange={(e) => setSessNote({ ...sessNote, [h.id]: e.target.value })} placeholder="Session note (e.g. 30m sketch)..." className="flex-1 px-2 py-1 text-[11.5px]" />
+                  <button onClick={() => logSession(h.id)} className="px-2.5 py-1 bg-ink text-paper rounded font-mono text-[10.5px]">+ Log</button>
+                </div>
+                {h.sessions.slice(0, 3).map((s) => (
+                  <div key={s.id} className="text-[11px] text-muted flex justify-between border-t border-hairline pt-1"><span>{s.note}</span><span className="font-mono">{s.date}</span></div>
+                ))}
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+    };
+
+    // =========================================================================
+    // 13. CREATE (LIFE CREATIONS)
+    // =========================================================================
+    const CreateView = ({ data, setData, onBack }) => {
+      const [title, setTitle] = useState('');
+      const [cat, setCat] = useState('Art');
+      const [notes, setNotes] = useState('');
+
+      const add = (e) => {
+        e.preventDefault();
+        if (!title.trim()) return;
+        setData((p) => ({ ...p, creations: [{ id: uid(), title: title.trim(), category: cat, status: 'Idea', date: getLocalDateStr(), notes: notes.trim() }, ...p.creations] }));
+        setTitle(''); setNotes('');
+      };
+
+      const createdCount = data.creations.filter((c) => c.status === 'Created').length;
+
+      return (
+        <div className="space-y-4">
+          <SubHeader title="Create" subtitle={`Life Creations · ${createdCount} Shipped`} onBack={onBack} />
+          <form onSubmit={add} className="border border-ink bg-card rounded-xl p-3 space-y-2">
+            <div className="flex gap-1.5">
+              <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="What are you creating?" className="flex-1 px-2.5 py-1.5 text-[12.5px]" required />
+              <select value={cat} onChange={(e) => setCat(e.target.value)} className="px-2 py-1.5 text-[11px]"><option>Art</option><option>Writing</option><option>App / Brand</option><option>Video</option><option>Fashion</option></select>
+            </div>
+            <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Notes..." className="w-full px-2.5 py-1.5 text-[12px]" />
+            <button type="submit" className="w-full py-1.5 bg-ink text-paper rounded font-mono text-[11px]">+ Add Creation</button>
+          </form>
+          <div className="space-y-2.5">
+            {data.creations.map((c) => (
+              <div key={c.id} className="border border-hairline rounded-xl p-3 bg-paper space-y-1.5">
+                <div className="flex justify-between items-start gap-2">
+                  <div>
+                    <span className="font-mono text-[9.5px] px-1.5 py-0.5 bg-card rounded mr-1.5">{c.category}</span>
+                    <select value={c.status} onChange={(e) => setData((p) => ({ ...p, creations: p.creations.map((x) => x.id === c.id ? { ...x, status: e.target.value } : x) }))} className="font-mono text-[10px] px-1.5 py-0.5">
+                      <option>Idea</option><option>In Progress</option><option>Created</option>
+                    </select>
+                    <h3 className="text-[13.5px] font-semibold mt-1">{c.title}</h3>
+                  </div>
+                  <button onClick={() => setData((p) => ({ ...p, creations: p.creations.filter((x) => x.id !== c.id) }))} className="text-muted"><Icon name="trash" size={12} /></button>
+                </div>
+                {c.notes && <p className="text-[11.5px] text-muted">{c.notes}</p>}
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+    };
+
+    // =========================================================================
+    // 14. HUB 4: LIFE AREAS MASTER TRACKER (13 RESEARCH-BACKED AREAS)
+    // =========================================================================
+    const LifeAreasView = ({ data, setData, onBack }) => {
+      const [activeId, setActiveId] = useState(null);
+      const [actInput, setActInput] = useState('');
+      const active = data.lifeAreas.find((a) => a.id === activeId);
+
+      const updateArea = (id, patch) => setData((p) => ({ ...p, lifeAreas: p.lifeAreas.map((a) => a.id === id ? { ...a, ...patch } : a) }));
+
+      if (active) {
+        return (
+          <div className="space-y-4">
+            <SubHeader title={active.name} subtitle={`${active.group} · Rating ${active.rating}/10`} onBack={() => setActiveId(null)} />
+            <div className="border border-hairline bg-card rounded-xl p-3 text-[12px] text-muted">{active.sub}</div>
+
+            <div className="border border-hairline rounded-xl p-3.5 bg-paper space-y-2">
+              <div className="flex justify-between font-mono text-[11px]"><span>AREA RATING</span><span className="font-semibold">{active.rating} / 10</span></div>
+              <input type="range" min="1" max="10" value={active.rating} onChange={(e) => updateArea(active.id, { rating: Number(e.target.value) })} className="w-full accent-[#161616]" />
+            </div>
+
+            <div className="border border-hairline rounded-xl p-3.5 bg-paper space-y-2">
+              <div className="font-mono text-[10.5px] uppercase font-semibold">Action Items & Standards</div>
+              {active.actions.map((ac) => (
+                <div key={ac.id} className="flex items-center justify-between text-[12.5px]">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" checked={ac.done} onChange={() => updateArea(active.id, { actions: active.actions.map((x) => x.id === ac.id ? { ...x, done: !x.done } : x) })} className="accent-[#161616]" />
+                    <span className={ac.done ? 'line-through text-muted' : ''}>{ac.text}</span>
+                  </label>
+                  <button onClick={() => updateArea(active.id, { actions: active.actions.filter((x) => x.id !== ac.id) })} className="text-muted"><Icon name="trash" size={12} /></button>
+                </div>
+              ))}
+              <div className="flex gap-1.5 pt-1">
+                <input value={actInput} onChange={(e) => setActInput(e.target.value)} placeholder="Add standard or action..." className="flex-1 px-2 py-1 text-[11.5px]" />
+                <button onClick={() => { if (!actInput.trim()) return; updateArea(active.id, { actions: [...active.actions, { id: uid(), text: actInput.trim(), done: false }] }); setActInput(''); }} className="px-2.5 py-1 bg-ink text-paper rounded font-mono text-[10.5px]">Add</button>
+              </div>
+            </div>
+
+            <div className="border border-hairline rounded-xl p-3.5 bg-paper">
+              <div className="font-mono text-[10.5px] uppercase text-muted mb-1">Weekly Reflection</div>
+              <textarea value={active.reflection} onChange={(e) => updateArea(active.id, { reflection: e.target.value })} rows={3} className="w-full px-2.5 py-1.5 text-[12.5px] font-serif" />
+            </div>
+          </div>
+        );
+      }
+
+      return (
+        <div className="space-y-4">
+          <SubHeader title="Life Areas" subtitle="13 Pillars · Tap any area to track" onBack={onBack} />
+          <div className="border border-ink bg-card rounded-xl p-3 text-[12px] font-serif italic">
+            "Appearance & Money & Talk improve → Relationship, Connection & Lifestyle come automatically."
+          </div>
+          {['MAIN', 'MULTIPLIERS', 'INNER SELF'].map((grp) => (
+            <div key={grp} className="space-y-1.5">
+              <div className="font-mono text-[10px] uppercase tracking-widest text-muted px-1">{grp}</div>
+              <div className="border border-hairline rounded-xl divide-y divide-hairline overflow-hidden">
+                {data.lifeAreas.filter((a) => a.group === grp).map((a) => (
+                  <button key={a.id} onClick={() => setActiveId(a.id)} className="w-full p-3 bg-paper hover:bg-card text-left flex items-center justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[13px] font-semibold truncate">{a.name}</div>
+                      <div className="text-[11px] text-muted truncate">{a.sub}</div>
+                      <div className="w-full h-1 bg-card rounded-full overflow-hidden mt-1.5"><div className="h-full bg-ink" style={{ width: `${a.rating * 10}%` }} /></div>
+                    </div>
+                    <span className="font-mono text-[12px] font-semibold shrink-0">{a.rating}/10</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      );
+    };
+
+    // =========================================================================
+    // 15. MIND (THOUGHT WRITING + MINI 4x4 SUDOKU + CHESS + CUSTOM)
+    // =========================================================================
+    const MindView = ({ data, setData, onBack }) => {
+      const [newAct, setNewAct] = useState('');
+      const [chessNote, setChessNote] = useState('');
+      // Playable 4x4 Mini Sudoku (Solution: 1 2 3 4 / 3 4 1 2 / 2 1 4 3 / 4 3 2 1)
+      const solution = [1,2,3,4, 3,4,1,2, 2,1,4,3, 4,3,2,1];
+      const fixedMask = [1,0,0,1, 0,1,1,0, 0,1,1,0, 1,0,0,1];
+      const [grid, setGrid] = useState(() => solution.map((v, i) => fixedMask[i] ? v : 0));
+      const solvedNow = grid.every((v, i) => v === solution[i]);
+
+      const cycleCell = (i) => {
+        if (fixedMask[i]) return;
+        const next = [...grid];
+        next[i] = (next[i] % 4) + 1;
+        setGrid(next);
+        if (next.every((v, idx) => v === solution[idx])) {
+          setData((p) => ({ ...p, mind: { ...p.mind, sudokuSolved: (p.mind.sudokuSolved || 0) + 1 } }));
+        }
+      };
+
+      return (
+        <div className="space-y-4">
+          <SubHeader title="Mind" subtitle="Thought Writing · Sudoku · Chess" onBack={onBack} />
+
+          {/* THOUGHT WRITING */}
+          <div className="border border-hairline rounded-xl p-3 bg-paper space-y-1.5">
+            <div className="font-mono text-[10.5px] uppercase font-semibold">Thought Writing (Clarity Dump)</div>
+            <textarea
+              value={data.mind.thoughtWriting}
+              onChange={(e) => setData((p) => ({ ...p, mind: { ...p.mind, thoughtWriting: e.target.value } }))}
+              rows={4}
+              placeholder="Untangle your thoughts on matte paper..."
+              className="w-full px-2.5 py-2 text-[13px] font-serif"
+            />
+          </div>
+
+          {/* PLAYABLE MINI 4x4 SUDOKU */}
+          <div className="border border-hairline rounded-xl p-3 bg-paper space-y-2">
+            <div className="flex justify-between items-center">
+              <span className="font-mono text-[10.5px] uppercase font-semibold">Mini 4×4 Sudoku (Tap to fill)</span>
+              <span className="font-mono text-[10px] text-muted">Solved: {data.mind.sudokuSolved}</span>
+            </div>
+            <div className="grid grid-cols-4 gap-1 max-w-[180px] mx-auto">
+              {grid.map((v, i) => (
+                <button key={i} onClick={() => cycleCell(i)} className={`h-10 rounded border font-mono text-[15px] font-semibold ${fixedMask[i] ? 'bg-card border-ink' : 'bg-paper border-hairline hover:border-ink'}`}>
+                  {v || ''}
+                </button>
+              ))}
+            </div>
+            {solvedNow && <div className="text-center font-mono text-[11px] font-semibold">✓ Clean Solve!</div>}
+          </div>
+
+          {/* CHESS LOG */}
+          <div className="border border-hairline rounded-xl p-3 bg-paper space-y-2">
+            <div className="flex justify-between items-center">
+              <span className="font-mono text-[10.5px] uppercase font-semibold">♟️ Chess Log</span>
+              <input value={data.mind.chessElo} onChange={(e) => setData((p) => ({ ...p, mind: { ...p.mind, chessElo: e.target.value } }))} className="w-20 px-2 py-0.5 font-mono text-[11px] text-center" placeholder="ELO" />
+            </div>
+            <div className="flex gap-1.5">
+              <input value={chessNote} onChange={(e) => setChessNote(e.target.value)} placeholder="Log game / puzzles..." className="flex-1 px-2 py-1 text-[12px]" />
+              <button onClick={() => { if (!chessNote.trim()) return; setData((p) => ({ ...p, mind: { ...p.mind, chessLog: [{ id: uid(), date: getLocalDateStr(), note: chessNote.trim() }, ...p.mind.chessLog] } })); setChessNote(''); }} className="px-2.5 py-1 bg-ink text-paper rounded font-mono text-[11px]">Log</button>
+            </div>
+            {data.mind.chessLog.slice(0, 3).map((c) => (
+              <div key={c.id} className="text-[11.5px] text-muted flex justify-between border-t border-hairline pt-1"><span>{c.note}</span><span className="font-mono">{c.date}</span></div>
+            ))}
+          </div>
+
+          {/* CUSTOM MIND ACTIVITIES */}
+          <div className="border border-hairline rounded-xl p-3 bg-paper space-y-2">
+            <div className="font-mono text-[10.5px] uppercase font-semibold">Daily Mind Activities</div>
+            {data.mind.activities.map((a) => (
+              <div key={a.id} className="flex items-center justify-between text-[12.5px]">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input type="checkbox" checked={a.doneToday} onChange={() => setData((p) => ({ ...p, mind: { ...p.mind, activities: p.mind.activities.map((x) => x.id === a.id ? { ...x, doneToday: !x.doneToday, streak: !x.doneToday ? x.streak + 1 : Math.max(0, x.streak - 1) } : x) } }))} className="accent-[#161616]" />
+                  <span className={a.doneToday ? 'line-through text-muted' : ''}>{a.name}</span>
+                </label>
+                <span className="font-mono text-[10.5px] text-muted">🔥 {a.streak}d</span>
+              </div>
+            ))}
+            <div className="flex gap-1.5 pt-1">
+              <input value={newAct} onChange={(e) => setNewAct(e.target.value)} placeholder="Add brain activity..." className="flex-1 px-2 py-1 text-[11.5px]" />
+              <button onClick={() => { if (!newAct.trim()) return; setData((p) => ({ ...p, mind: { ...p.mind, activities: [...p.mind.activities, { id: uid(), name: newAct.trim(), mins: 15, streak: 0, doneToday: false }] } })); setNewAct(''); }} className="px-2.5 py-1 bg-ink text-paper rounded font-mono text-[10.5px]">Add</button>
+            </div>
+          </div>
+        </div>
+      );
+    };
+
+    // =========================================================================
+    // 16. FINANCE / MONEY (SAVINGS EDIT/ADD + INVESTMENTS + BUSINESS P&L)
+    // =========================================================================
+    const FinanceView = ({ data, setData, onBack }) => {
+      const [tab, setTab] = useState('personal');
+      const [txType, setTxType] = useState('expense');
+      const [txCat, setTxCat] = useState('Food');
+      const [txAmt, setTxAmt] = useState('');
+      const [txNote, setTxNote] = useState('');
+
+      // Savings form
+      const [sgTitle, setSgTitle] = useState('');
+      const [sgCur, setSgCur] = useState('');
+      const [sgTarget, setSgTarget] = useState('');
+      const [editSgId, setEditSgId] = useState(null);
+
+      // Investment form
+      const [igTitle, setIgTitle] = useState('');
+      const [igInv, setIgInv] = useState('');
+      const [igCur, setIgCur] = useState('');
+      const [igTarget, setIgTarget] = useState('');
+
+      // Business form
+      const [bType, setBType] = useState('revenue');
+      const [bTitle, setBTitle] = useState('');
+      const [bAmt, setBAmt] = useState('');
+
+      const inc = data.finance.transactions.filter(t => t.type === 'income').reduce((a,b) => a + Number(b.amount || 0), 0);
+      const exp = data.finance.transactions.filter(t => t.type === 'expense').reduce((a,b) => a + Number(b.amount || 0), 0);
+      const bizRev = data.finance.businessEntries.filter(b => b.type === 'revenue').reduce((a,b) => a + Number(b.amount || 0), 0);
+      const bizExp = data.finance.businessEntries.filter(b => b.type === 'expense').reduce((a,b) => a + Number(b.amount || 0), 0);
+      const bizNet = bizRev - bizExp;
+      const bizMargin = bizRev > 0 ? Math.round((bizNet / bizRev) * 100) : 0;
+
+      const saveSavings = (e) => {
+        e.preventDefault();
+        if (!sgTitle.trim() || !Number(sgTarget)) return;
+        if (editSgId) {
+          setData((p) => ({ ...p, finance: { ...p.finance, savingsGoals: p.finance.savingsGoals.map((s) => s.id === editSgId ? { ...s, title: sgTitle.trim(), current: Number(sgCur) || 0, target: Number(sgTarget) } : s) } }));
+          setEditSgId(null);
+        } else {
+          setData((p) => ({ ...p, finance: { ...p.finance, savingsGoals: [...p.finance.savingsGoals, { id: uid(), title: sgTitle.trim(), current: Number(sgCur) || 0, target: Number(sgTarget) }] } }));
+        }
+        setSgTitle(''); setSgCur(''); setSgTarget('');
+      };
+
+      const addInvest = (e) => {
+        e.preventDefault();
+        if (!igTitle.trim()) return;
+        setData((p) => ({ ...p, finance: { ...p.finance, investmentGoals: [...p.finance.investmentGoals, { id: uid(), title: igTitle.trim(), invested: Number(igInv) || 0, current: Number(igCur) || 0, target: Number(igTarget) || 100000 }] } }));
+        setIgTitle(''); setIgInv(''); setIgCur(''); setIgTarget('');
+      };
+
+      return (
+        <div className="space-y-4">
+          <SubHeader title="Finance (₹ INR)" subtitle="Personal · Savings · Invest · Business" onBack={onBack} />
+          <div className="grid grid-cols-3 gap-1">
+            {[{ id: 'personal', l: 'Personal' }, { id: 'wealth', l: 'Save & Invest' }, { id: 'business', l: 'Business P&L' }].map((t) => (
+              <button key={t.id} onClick={() => setTab(t.id)} className={`py-1.5 rounded-lg font-mono text-[10.5px] border ${tab === t.id ? 'bg-ink text-paper border-ink' : 'bg-card border-hairline'}`}>{t.l}</button>
+            ))}
+          </div>
+
+          {tab === 'personal' && (
+            <div className="space-y-3">
+              <div className="grid grid-cols-3 gap-2 font-mono text-center">
+                <div className="border border-hairline rounded-xl p-2 bg-paper"><div className="text-[9px] text-muted">INCOME</div><div className="text-[12.5px] font-semibold">{formatINR(inc)}</div></div>
+                <div className="border border-hairline rounded-xl p-2 bg-paper"><div className="text-[9px] text-muted">SPENT</div><div className="text-[12.5px] font-semibold">{formatINR(exp)}</div></div>
+                <div className="border border-ink rounded-xl p-2 bg-card"><div className="text-[9px] text-muted">NET</div><div className="text-[12.5px] font-semibold">{formatINR(inc - exp)}</div></div>
+              </div>
+              <form onSubmit={(e) => { e.preventDefault(); if (!Number(txAmt)) return; setData((p) => ({ ...p, finance: { ...p.finance, transactions: [{ id: uid(), date: getLocalDateStr(), type: txType, category: txType === 'income' ? 'Income' : txCat, note: txNote || txCat, amount: Number(txAmt) }, ...p.finance.transactions] } })); setTxAmt(''); setTxNote(''); }} className="border border-hairline bg-card rounded-xl p-3 space-y-2">
+                <div className="grid grid-cols-2 gap-1.5">
+                  <select value={txType} onChange={(e) => setTxType(e.target.value)} className="px-2 py-1 text-[11.5px]"><option value="expense">Expense (-₹)</option><option value="income">Income (+₹)</option></select>
+                  <select value={txCat} onChange={(e) => setTxCat(e.target.value)} className="px-2 py-1 text-[11.5px]">{['Food','Travel','Shopping','Bills','Learning','Savings'].map(c => <option key={c}>{c}</option>)}</select>
+                </div>
+                <div className="flex gap-1.5">
+                  <input type="number" value={txAmt} onChange={(e) => setTxAmt(e.target.value)} placeholder="₹ Amount" className="w-24 px-2 py-1 font-mono text-[12px]" required />
+                  <input value={txNote} onChange={(e) => setTxNote(e.target.value)} placeholder="Note..." className="flex-1 px-2 py-1 text-[12px]" />
+                  <button type="submit" className="px-3 py-1 bg-ink text-paper rounded font-mono text-[11px]">Add</button>
+                </div>
+              </form>
+              <div className="border border-hairline rounded-xl divide-y divide-hairline overflow-hidden">
+                {data.finance.transactions.slice(0, 10).map((tx) => (
+                  <div key={tx.id} className="px-3 py-2 bg-paper flex justify-between items-center text-[12.5px]">
+                    <div><div>{tx.note}</div><div className="font-mono text-[9.5px] text-muted">{tx.date} · {tx.category}</div></div>
+                    <div className="flex items-center gap-2 font-mono font-semibold"><span>{tx.type === 'income' ? '+' : '-'}{formatINR(tx.amount)}</span><button onClick={() => setData((p) => ({ ...p, finance: { ...p.finance, transactions: p.finance.transactions.filter(x => x.id !== tx.id) } }))} className="text-muted"><Icon name="trash" size={12} /></button></div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {tab === 'wealth' && (
+            <div className="space-y-4">
+              {/* SAVINGS GOALS */}
+              <div className="border border-hairline rounded-xl p-3 bg-paper space-y-2.5">
+                <div className="font-mono text-[10.5px] uppercase font-semibold">Savings Goals (Add / Edit)</div>
+                {data.finance.savingsGoals.map((sg) => {
+                  const pct = Math.min(100, Math.round((sg.current / Math.max(1, sg.target)) * 100));
+                  return (
+                    <div key={sg.id} className="space-y-1 border-b border-hairline pb-2">
+                      <div className="flex justify-between text-[12.5px]"><span className="font-semibold">{sg.title}</span><span className="font-mono text-[11px]">{formatINR(sg.current)} / {formatINR(sg.target)}</span></div>
+                      <div className="w-full h-1.5 bg-card rounded-full overflow-hidden"><div className="h-full bg-ink" style={{ width: `${pct}%` }} /></div>
+                      <div className="flex justify-between items-center pt-1">
+                        <div className="flex gap-1">
+                          <button onClick={() => setData((p) => ({ ...p, finance: { ...p.finance, savingsGoals: p.finance.savingsGoals.map(x => x.id === sg.id ? { ...x, current: x.current + 1000 } : x) } }))} className="font-mono text-[10px] px-1.5 py-0.5 border border-hairline rounded">+₹1k</button>
+                          <button onClick={() => setData((p) => ({ ...p, finance: { ...p.finance, savingsGoals: p.finance.savingsGoals.map(x => x.id === sg.id ? { ...x, current: x.current + 5000 } : x) } }))} className="font-mono text-[10px] px-1.5 py-0.5 border border-hairline rounded">+₹5k</button>
+                        </div>
+                        <div className="flex gap-2">
+                          <button onClick={() => { setEditSgId(sg.id); setSgTitle(sg.title); setSgCur(String(sg.current)); setSgTarget(String(sg.target)); }} className="font-mono text-[10px] underline">Edit</button>
+                          <button onClick={() => setData((p) => ({ ...p, finance: { ...p.finance, savingsGoals: p.finance.savingsGoals.filter(x => x.id !== sg.id) } }))} className="text-muted"><Icon name="trash" size={12} /></button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+                <form onSubmit={saveSavings} className="space-y-1.5 pt-1">
+                  <input value={sgTitle} onChange={(e) => setSgTitle(e.target.value)} placeholder="Goal name..." className="w-full px-2 py-1 text-[12px]" required />
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <input type="number" value={sgCur} onChange={(e) => setSgCur(e.target.value)} placeholder="Current ₹" className="px-2 py-1 font-mono text-[11.5px]" />
+                    <input type="number" value={sgTarget} onChange={(e) => setSgTarget(e.target.value)} placeholder="Target ₹" className="px-2 py-1 font-mono text-[11.5px]" required />
+                  </div>
+                  <button type="submit" className="w-full py-1.5 bg-ink text-paper rounded font-mono text-[11px]">{editSgId ? 'Update Savings Goal' : '+ Add Savings Goal'}</button>
+                </form>
+              </div>
+
+              {/* INVESTMENT GOALS */}
+              <div className="border border-hairline rounded-xl p-3 bg-paper space-y-2.5">
+                <div className="font-mono text-[10.5px] uppercase font-semibold">Investment Goals</div>
+                {data.finance.investmentGoals.map((ig) => {
+                  const gain = ig.current - ig.invested;
+                  const gainPct = ig.invested > 0 ? ((gain / ig.invested) * 100).toFixed(1) : '0.0';
+                  const pct = Math.min(100, Math.round((ig.current / Math.max(1, ig.target)) * 100));
+                  return (
+                    <div key={ig.id} className="border-b border-hairline pb-2 space-y-1">
+                      <div className="flex justify-between text-[12.5px]"><span className="font-semibold">{ig.title}</span><button onClick={() => setData((p) => ({ ...p, finance: { ...p.finance, investmentGoals: p.finance.investmentGoals.filter(x => x.id !== ig.id) } }))} className="text-muted"><Icon name="trash" size={12} /></button></div>
+                      <div className="flex justify-between font-mono text-[10.5px] text-muted"><span>Inv: {formatINR(ig.invested)} · Val: {formatINR(ig.current)}</span><span className="text-ink font-semibold">{gain >= 0 ? '+' : ''}{gainPct}%</span></div>
+                      <div className="w-full h-1.5 bg-card rounded-full overflow-hidden"><div className="h-full bg-ink" style={{ width: `${pct}%` }} /></div>
+                    </div>
+                  );
+                })}
+                <form onSubmit={addInvest} className="space-y-1.5 pt-1">
+                  <input value={igTitle} onChange={(e) => setIgTitle(e.target.value)} placeholder="Asset (Nifty 50, Gold, Stocks)..." className="w-full px-2 py-1 text-[12px]" required />
+                  <div className="grid grid-cols-3 gap-1">
+                    <input type="number" value={igInv} onChange={(e) => setIgInv(e.target.value)} placeholder="Invested ₹" className="px-1.5 py-1 font-mono text-[11px]" />
+                    <input type="number" value={igCur} onChange={(e) => setIgCur(e.target.value)} placeholder="Current ₹" className="px-1.5 py-1 font-mono text-[11px]" />
+                    <input type="number" value={igTarget} onChange={(e) => setIgTarget(e.target.value)} placeholder="Target ₹" className="px-1.5 py-1 font-mono text-[11px]" />
+                  </div>
+                  <button type="submit" className="w-full py-1.5 bg-ink text-paper rounded font-mono text-[11px]">+ Add Investment</button>
+                </form>
+              </div>
+            </div>
+          )}
+
+          {tab === 'business' && (
+            <div className="space-y-3">
+              <div className="border border-ink bg-card rounded-xl p-3.5 space-y-2">
+                <div className="flex justify-between font-mono text-[10px] uppercase text-muted"><span>Business Profit & Loss</span><span>Margin: {bizMargin}%</span></div>
+                <div className="font-mono text-[24px] font-semibold">{bizNet >= 0 ? '+' : ''}{formatINR(bizNet)}</div>
+                <div className="grid grid-cols-2 gap-2 font-mono text-[11px] pt-1 border-t border-hairline">
+                  <span>Revenue: {formatINR(bizRev)}</span>
+                  <span>Expenses: {formatINR(bizExp)}</span>
+                </div>
+              </div>
+              <form onSubmit={(e) => { e.preventDefault(); if (!bTitle.trim() || !Number(bAmt)) return; setData((p) => ({ ...p, finance: { ...p.finance, businessEntries: [{ id: uid(), date: getLocalDateStr(), type: bType, title: bTitle.trim(), amount: Number(bAmt) }, ...p.finance.businessEntries] } })); setBTitle(''); setBAmt(''); }} className="border border-hairline bg-card rounded-xl p-3 space-y-2">
+                <div className="grid grid-cols-2 gap-1.5">
+                  <select value={bType} onChange={(e) => setBType(e.target.value)} className="px-2 py-1 text-[11.5px]"><option value="revenue">Revenue (+₹)</option><option value="expense">Biz Expense (-₹)</option></select>
+                  <input type="number" value={bAmt} onChange={(e) => setBAmt(e.target.value)} placeholder="Amount ₹" className="px-2 py-1 font-mono text-[12px]" required />
+                </div>
+                <div className="flex gap-1.5">
+                  <input value={bTitle} onChange={(e) => setBTitle(e.target.value)} placeholder="Description..." className="flex-1 px-2 py-1 text-[12px]" required />
+                  <button type="submit" className="px-3 py-1 bg-ink text-paper rounded font-mono text-[11px]">Add</button>
+                </div>
+              </form>
+              <div className="border border-hairline rounded-xl divide-y divide-hairline overflow-hidden">
+                {data.finance.businessEntries.map((b) => (
+                  <div key={b.id} className="px-3 py-2 bg-paper flex justify-between items-center text-[12.5px]">
+                    <div><div>{b.title}</div><div className="font-mono text-[9.5px] text-muted">{b.date} · {b.type}</div></div>
+                    <div className="flex items-center gap-2 font-mono font-semibold"><span>{b.type === 'revenue' ? '+' : '-'}{formatINR(b.amount)}</span><button onClick={() => setData((p) => ({ ...p, finance: { ...p.finance, businessEntries: p.finance.businessEntries.filter(x => x.id !== b.id) } }))} className="text-muted"><Icon name="trash" size={12} /></button></div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    };
+
+    // =========================================================================
+    // 17. JOURNALS (10 RESEARCH-BACKED DAILY PROMPTS)
+    // =========================================================================
+    const JournalsView = ({ data, setData, onBack }) => {
+      const [dateStr, setDateStr] = useState(getLocalDateStr());
+      const e = data.journals[dateStr] || { morningFocus: '', gratitude: '', identity: '', energyAudit: '', avoidedTruth: '', selfLearning: '', win: '', blocker: '', tomorrowStep0: '', freeWrite: '' };
+      const upd = (k, v) => setData((p) => ({ ...p, journals: { ...p.journals, [dateStr]: { ...e, [k]: v } } }));
+
+      const sections = [
+        {
+          head: 'MORNING CLARITY',
+          fields: [
+            { k: 'morningFocus', l: '1. Main Non-Negotiable Focus Today' },
+            { k: 'gratitude', l: '2. One Honest Gratitude' },
+            { k: 'identity', l: '3. Who do I want to be today (Identity / Presentation)?' }
+          ]
+        },
+        {
+          head: 'DEEP REFLECTION & GROWTH',
+          fields: [
+            { k: 'energyAudit', l: '4. What gave me energy vs drained my energy?' },
+            { k: 'avoidedTruth', l: '5. What uncomfortable truth or task did I avoid today?' },
+            { k: 'selfLearning', l: '6. One thing I learned or noticed about myself today' }
+          ]
+        },
+        {
+          head: 'NIGHT REVIEW',
+          fields: [
+            { k: 'win', l: "7. Today's Win (even Step 0)" },
+            { k: 'blocker', l: '8. What blocked me?' },
+            { k: 'tomorrowStep0', l: "9. Tomorrow's First Step 0" },
+            { k: 'freeWrite', l: '10. Open Free-Write Journal', rows: 4 }
+          ]
+        }
+      ];
+
+      return (
+        <div className="space-y-4">
+          <SubHeader title="Journals" subtitle="10 Research-Backed Daily Prompts" onBack={onBack} />
+          <div className="flex items-center justify-between border border-hairline rounded-xl px-3 py-2 bg-card">
+            <button onClick={() => setDateStr(addDays(dateStr, -1))}><Icon name="chevronLeft" size={15} /></button>
+            <span className="font-serif text-[15px] font-semibold">{formatReadableDate(dateStr)}</span>
+            <button onClick={() => setDateStr(addDays(dateStr, 1))}><Icon name="chevronRight" size={15} /></button>
+          </div>
+          {sections.map((sec) => (
+            <div key={sec.head} className="border border-hairline rounded-xl p-3.5 bg-paper space-y-3">
+              <div className="font-mono text-[10.5px] uppercase font-semibold border-b border-hairline pb-1">{sec.head}</div>
+              {sec.fields.map((f) => (
+                <div key={f.k}>
+                  <label className="block text-[11.5px] text-muted mb-1">{f.l}</label>
+                  <textarea value={e[f.k] || ''} onChange={(ev) => upd(f.k, ev.target.value)} rows={f.rows || 2} className="w-full px-2.5 py-1.5 text-[13px] font-serif" />
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+      );
+    };
+
+    // =========================================================================
+    // 18. NOTES (FULL-SCREEN EDITOR + TEXT SIZE S/M/L/XL + CHECKBOXES)
+    // =========================================================================
+    const NotesView = ({ data, setData, onBack }) => {
+      const [search, setSearch] = useState('');
+      const [openId, setOpenId] = useState(null);
+      const [chkInput, setChkInput] = useState('');
+
+      const activeNote = data.notes.find((n) => n.id === openId);
+      const sizeClass = { S: 'text-[12px]', M: 'text-[14px]', L: 'text-[16.5px]', XL: 'text-[20px]' };
+
+      const createNote = () => {
+        const id = uid();
+        setData((p) => ({ ...p, notes: [{ id, title: 'Untitled Note', tag: 'General', pinned: false, updatedAt: getLocalDateStr(), textSize: 'M', body: '', checklist: [] }, ...p.notes] }));
+        setOpenId(id);
+      };
+
+      const updNote = (id, patch) => setData((p) => ({ ...p, notes: p.notes.map((n) => n.id === id ? { ...n, ...patch, updatedAt: getLocalDateStr() } : n) }));
+
+      if (activeNote) {
+        return (
+          <div className="space-y-3">
+            <SubHeader
+              title="Note Editor"
+              subtitle={`Updated ${activeNote.updatedAt}`}
+              onBack={() => setOpenId(null)}
+              right={
+                <div className="flex items-center gap-1">
+                  {['S', 'M', 'L', 'XL'].map((sz) => (
+                    <button key={sz} onClick={() => updNote(activeNote.id, { textSize: sz })} className={`w-6 h-6 rounded font-mono text-[10px] border ${(activeNote.textSize || 'M') === sz ? 'bg-ink text-paper border-ink' : 'border-hairline bg-paper'}`}>{sz}</button>
+                  ))}
+                </div>
+              }
+            />
+            <div className="flex gap-2">
+              <input value={activeNote.title} onChange={(e) => updNote(activeNote.id, { title: e.target.value })} className="flex-1 px-2.5 py-2 text-[15px] font-serif font-semibold" />
+              <input value={activeNote.tag} onChange={(e) => updNote(activeNote.id, { tag: e.target.value })} className="w-24 px-2 py-2 font-mono text-[11px]" />
+            </div>
+            <textarea
+              value={activeNote.body}
+              onChange={(e) => updNote(activeNote.id, { body: e.target.value })}
+              rows={8}
+              placeholder="Write freely..."
+              className={`w-full px-3 py-2.5 leading-relaxed ${sizeClass[activeNote.textSize || 'M']}`}
+            />
+            <div className="border border-hairline rounded-xl p-3 bg-paper space-y-2">
+              <div className="font-mono text-[10px] uppercase text-muted">Checklist Inside Note</div>
+              {(activeNote.checklist || []).map((c) => (
+                <div key={c.id} className="flex items-center justify-between gap-2">
+                  <label className={`flex items-center gap-2 cursor-pointer flex-1 ${sizeClass[activeNote.textSize || 'M']}`}>
+                    <input type="checkbox" checked={c.done} onChange={() => updNote(activeNote.id, { checklist: activeNote.checklist.map((x) => x.id === c.id ? { ...x, done: !x.done } : x) })} className="accent-[#161616]" />
+                    <span className={c.done ? 'line-through text-muted' : ''}>{c.text}</span>
+                  </label>
+                  <button onClick={() => updNote(activeNote.id, { checklist: activeNote.checklist.filter((x) => x.id !== c.id) })} className="text-muted"><Icon name="trash" size={12} /></button>
+                </div>
+              ))}
+              <div className="flex gap-1.5 pt-1">
+                <input value={chkInput} onChange={(e) => setChkInput(e.target.value)} placeholder="Add checkbox item..." className="flex-1 px-2 py-1 text-[12px]" />
+                <button onClick={() => { if (!chkInput.trim()) return; updNote(activeNote.id, { checklist: [...(activeNote.checklist || []), { id: uid(), text: chkInput.trim(), done: false }] }); setChkInput(''); }} className="px-2.5 py-1 bg-ink text-paper rounded font-mono text-[10.5px]">+ Box</button>
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      const list = data.notes
+        .filter((n) => !search || n.title.toLowerCase().includes(search.toLowerCase()) || n.body.toLowerCase().includes(search.toLowerCase()))
+        .sort((a, b) => Number(b.pinned) - Number(a.pinned));
+
+      return (
+        <div className="space-y-4">
+          <SubHeader title="Notes" subtitle="Tap any note to open full editor" onBack={onBack} right={<button onClick={createNote} className="px-2.5 py-1.5 text-[11px] font-mono bg-ink text-paper rounded-lg">+ Note</button>} />
+          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search notes..." className="w-full px-3 py-2 text-[12.5px]" />
+          <div className="space-y-2.5">
+            {list.map((n) => (
+              <div key={n.id} onClick={() => setOpenId(n.id)} className={`border rounded-xl p-3.5 cursor-pointer ${n.pinned ? 'border-ink bg-card' : 'border-hairline bg-paper hover:border-ink'}`}>
+                <div className="flex justify-between items-start gap-2">
+                  <div className="min-w-0">
+                    <span className="font-mono text-[10px] text-muted uppercase">#{n.tag} · {n.updatedAt} · {n.textSize || 'M'}</span>
+                    <h3 className="text-[14px] font-semibold mt-0.5 truncate">{n.title}</h3>
+                  </div>
+                  <div className="flex gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
+                    <button onClick={() => updNote(n.id, { pinned: !n.pinned })} className={n.pinned ? 'text-ink' : 'text-muted'}><Icon name="pin" size={14} /></button>
+                    <button onClick={() => setData((p) => ({ ...p, notes: p.notes.filter((x) => x.id !== n.id) }))} className="text-muted"><Icon name="trash" size={14} /></button>
+                  </div>
+                </div>
+                <p className="text-[12px] text-muted mt-1.5 line-clamp-2">{n.body}</p>
+                {(n.checklist || []).length > 0 && <div className="font-mono text-[10px] text-muted mt-1.5">☑ {n.checklist.filter(c => c.done).length}/{n.checklist.length} checklist items</div>}
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+    };
+
+    // =========================================================================
+    // 19. INSIGHTS & REVIEW (WEEKLY / MONTHLY / YEARLY FULL ANALYTICS)
+    // =========================================================================
+    const InsightsView = ({ data, setData, onBack }) => {
+      const [tf, setTf] = useState('Weekly');
+      const days = tf === 'Weekly' ? 7 : tf === 'Monthly' ? 30 : 365;
+      const mult = tf === 'Weekly' ? 1 : tf === 'Monthly' ? 4 : 48;
+      const dateSet = useMemo(() => new Set(getLastNDates(days)), [days]);
+      const today = getLocalDateStr();
+
+      // Habits & Step 0 conversion
+      let started = 0, full = 0;
+      data.habits.forEach((h) => Object.entries(h.history || {}).forEach(([k, v]) => { if (dateSet.has(k)) { if (v >= 1) started++; if (v === 2) full++; } }));
+      const conv = started > 0 ? Math.round((full / started) * 100) : 0;
+
+      // Tasks
+      const taskDone = data.tasks.filter((t) => t.stage === 2).length;
+      const taskPct = data.tasks.length ? Math.round((taskDone / data.tasks.length) * 100) : 0;
+
+      // Goals & Learning
+      const totalM = data.goals.reduce((a, g) => a + g.milestones.length, 0);
+      const doneM = data.goals.reduce((a, g) => a + g.milestones.filter(m => m.done).length, 0);
+      const goalPct = totalM ? Math.round((doneM / totalM) * 100) : 0;
+      const learnAvg = data.learning.length ? Math.round(data.learning.reduce((a, l) => a + l.progress, 0) / data.learning.length) : 0;
+
+      // Wellness snapshot
+      const w = data.wellness.byDate[today] || { water: 0, sleep: 0, workoutMins: 0, nutritionScore: 0, breathingMins: 0 };
+      const medsPct = data.wellness.meds.length ? Math.round((data.wellness.meds.filter(m => m.done).length / data.wellness.meds.length) * 100) : 0;
+
+      // Living photos
+      const photoEntries = Object.entries(data.living.photoClicksByDate || {}).filter(([k]) => dateSet.has(k));
+      const totalPhotos = photoEntries.reduce((a, [, v]) => a + Number(v || 0), 0);
+      const avgPhotos = photoEntries.length ? Math.round(totalPhotos / photoEntries.length) : 0;
+
+      // Finance
+      const inc = data.finance.transactions.filter(t => t.type === 'income' && dateSet.has(t.date)).reduce((a,b) => a + Number(b.amount || 0), 0);
+      const exp = data.finance.transactions.filter(t => t.type === 'expense' && dateSet.has(t.date)).reduce((a,b) => a + Number(b.amount || 0), 0);
+      const savCur = data.finance.savingsGoals.reduce((a,b) => a + b.current, 0);
+      const invCur = data.finance.investmentGoals.reduce((a,b) => a + b.current, 0);
+      const bizNet = data.finance.businessEntries.reduce((a,b) => a + (b.type === 'revenue' ? b.amount : -b.amount), 0);
+
+      // Life Areas avg by group
+      const grpAvg = (g) => {
+        const arr = data.lifeAreas.filter((a) => a.group === g);
+        return arr.length ? (arr.reduce((s, a) => s + a.rating, 0) / arr.length).toFixed(1) : '0.0';
+      };
+
+      const MiniBar = ({ label, pct, meta }) => (
+        <div className="space-y-0.5">
+          <div className="flex justify-between text-[11.5px]"><span>{label}</span><span className="font-mono text-[10.5px]">{meta || `${pct}%`}</span></div>
+          <div className="w-full h-1.5 bg-card rounded-full overflow-hidden"><div className="h-full bg-ink" style={{ width: `${Math.min(100, pct)}%` }} /></div>
+        </div>
+      );
+
+      return (
+        <div className="space-y-4">
+          <SubHeader title="Insights & Review" subtitle="Complete Life OS Analytics" onBack={onBack} />
+          <div className="grid grid-cols-3 gap-1.5">
+            {['Weekly', 'Monthly', 'Yearly'].map((t) => (
+              <button key={t} onClick={() => setTf(t)} className={`py-1.5 rounded-lg font-mono text-[11px] border ${tf === t ? 'bg-ink text-paper border-ink' : 'bg-card border-hairline'}`}>{t}</button>
+            ))}
+          </div>
+
+          {/* STEP 0 CONVERSION */}
+          <div className="border border-ink bg-card rounded-xl p-3.5">
+            <div className="font-mono text-[10px] uppercase text-muted">{tf} Step 0 → Full Habit Conversion</div>
+            <div className="font-mono text-[28px] font-semibold mt-0.5">{conv}% <span className="text-[12px] font-normal text-muted">({full}/{started} started)</span></div>
+          </div>
+
+          {/* EXECUTION & GROWTH */}
+          <div className="border border-hairline rounded-xl p-3.5 bg-paper space-y-2.5">
+            <div className="font-mono text-[10px] uppercase text-muted">Execution & Growth ({tf})</div>
+            <MiniBar label="Things To Do Completed" pct={taskPct} meta={`${taskDone}/${data.tasks.length}`} />
+            <MiniBar label="Goals & Milestones" pct={goalPct} meta={`${doneM}/${totalM}`} />
+            <MiniBar label="Learning Average" pct={learnAvg} />
+            <MiniBar label="Daily 30 Photo Goal" pct={Math.round((avgPhotos / 30) * 100)} meta={`${totalPhotos} total · ${avgPhotos}/day`} />
+          </div>
+
+          {/* ALL WELLNESS BARS */}
+          <div className="border border-hairline rounded-xl p-3.5 bg-paper space-y-2">
+            <div className="font-mono text-[10px] uppercase text-muted">Wellness Pillars</div>
+            <MiniBar label="Water" pct={Math.round((w.water / 8) * 100)} meta={`${w.water}/8`} />
+            <MiniBar label="Sleep" pct={Math.round((w.sleep / 8) * 100)} meta={`${w.sleep}h`} />
+            <MiniBar label="Workout" pct={Math.round((w.workoutMins / 45) * 100)} meta={`${w.workoutMins}m`} />
+            <MiniBar label="Nutrition Quality" pct={Math.round((w.nutritionScore / 4) * 100)} meta={`${w.nutritionScore}/4`} />
+            <MiniBar label="Medication & Supplements" pct={medsPct} />
+            <MiniBar label="Breathing" pct={Math.round((w.breathingMins / 15) * 100)} meta={`${w.breathingMins}m`} />
+          </div>
+
+          {/* LIFE AREAS */}
+          <div className="border border-hairline rounded-xl p-3.5 bg-paper grid grid-cols-3 gap-2 text-center font-mono">
+            <div><div className="text-[9.5px] text-muted">MAIN</div><div className="text-[16px] font-semibold">{grpAvg('MAIN')}/10</div></div>
+            <div><div className="text-[9.5px] text-muted">MULTIPLIERS</div><div className="text-[16px] font-semibold">{grpAvg('MULTIPLIERS')}/10</div></div>
+            <div><div className="text-[9.5px] text-muted">INNER SELF</div><div className="text-[16px] font-semibold">{grpAvg('INNER SELF')}/10</div></div>
+          </div>
+
+          {/* FINANCE SUMMARY */}
+          <div className="border border-hairline rounded-xl p-3.5 bg-paper space-y-1.5 font-mono text-[11.5px]">
+            <div className="text-[10px] uppercase text-muted mb-1">Finance Summary ({tf})</div>
+            <div className="flex justify-between"><span>Income / Spend</span><span>{formatINR(inc)} / {formatINR(exp)}</span></div>
+            <div className="flex justify-between font-semibold"><span>Net Cashflow</span><span>{formatINR(inc - exp)}</span></div>
+            <div className="flex justify-between border-t border-hairline pt-1.5"><span>Total Savings</span><span>{formatINR(savCur)}</span></div>
+            <div className="flex justify-between"><span>Total Investments</span><span>{formatINR(invCur)}</span></div>
+            <div className="flex justify-between"><span>Business Net P&L</span><span>{bizNet >= 0 ? '+' : ''}{formatINR(bizNet)}</span></div>
+          </div>
+
+          {/* GUIDED WEEKLY REVIEW */}
+          <div className="border border-hairline rounded-xl p-3.5 bg-paper space-y-2">
+            <div className="font-mono text-[10.5px] uppercase font-semibold">Guided Weekly Review</div>
+            {data.weeklyReview.map((r) => (
+              <label key={r.id} className="flex items-center gap-2 text-[12px] cursor-pointer">
+                <input type="checkbox" checked={r.done} onChange={() => setData((p) => ({ ...p, weeklyReview: p.weeklyReview.map((x) => x.id === r.id ? { ...x, done: !x.done } : x) }))} className="accent-[#161616]" />
+                <span className={r.done ? 'line-through text-muted' : ''}>{r.text}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+      );
+    };
+
+    // =========================================================================
+    // QUICK ADD & SETTINGS MODALS
+    // =========================================================================
+    const QuickAddModal = ({ onClose, setData, data }) => {
+      const [tab, setTab] = useState('task');
+      const [title, setTitle] = useState('');
+      const [extra, setExtra] = useState('');
+      const [amt, setAmt] = useState('');
+
+      const save = (e) => {
+        e.preventDefault();
+        const today = getLocalDateStr();
+        if (tab === 'task' && title.trim()) {
+          setData((p) => ({ ...p, tasks: [{ id: uid(), emoji: '🎯', title: title.trim(), step0: extra.trim(), isTop3: p.tasks.filter(t => t.isTop3).length < 3, stage: 0, dueDate: today, category: 'Quick', history: {} }, ...p.tasks] }));
+        } else if (tab === 'expense' && Number(amt) > 0) {
+          setData((p) => ({ ...p, finance: { ...p.finance, transactions: [{ id: uid(), date: today, type: 'expense', category: 'Food', note: title.trim() || 'Quick spend', amount: Number(amt) }, ...p.finance.transactions] } }));
+        } else if (tab === 'note' && title.trim()) {
+          setData((p) => ({ ...p, notes: [{ id: uid(), title: title.trim(), body: extra.trim(), tag: 'Quick', pinned: false, updatedAt: today, textSize: 'M', checklist: [] }, ...p.notes] }));
+        }
+        onClose();
+      };
+
+      return (
+        <div className="fixed inset-0 bg-ink/40 flex items-end sm:items-center justify-center z-50 p-3">
+          <div className="w-full max-w-[416px] bg-paper border border-ink rounded-xl p-4 space-y-3">
+            <div className="flex justify-between items-center border-b border-hairline pb-2"><span className="font-mono text-[12px] font-semibold uppercase">Quick Capture</span><button onClick={onClose}><Icon name="close" size={16} /></button></div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {[{ id: 'task', l: 'Task' }, { id: 'expense', l: 'Spend ₹' }, { id: 'note', l: 'Note' }].map((t) => (
+                <button key={t.id} onClick={() => setTab(t.id)} className={`py-1.5 rounded font-mono text-[11px] border ${tab === t.id ? 'bg-ink text-paper border-ink' : 'bg-card border-hairline'}`}>{t.l}</button>
+              ))}
+            </div>
+            <form onSubmit={save} className="space-y-2">
+              {tab === 'expense' && <input type="number" value={amt} onChange={(e) => setAmt(e.target.value)} placeholder="Amount ₹" className="w-full px-2.5 py-2 font-mono text-[13px]" required />}
+              <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={tab === 'expense' ? 'Note...' : 'Title...'} className="w-full px-2.5 py-2 text-[13px]" required={tab !== 'expense'} />
+              {tab !== 'expense' && <input value={extra} onChange={(e) => setExtra(e.target.value)} placeholder={tab === 'task' ? 'Step 0 (optional)...' : 'Note text...'} className="w-full px-2.5 py-2 text-[12px]" />}
+              <button type="submit" className="w-full py-2 bg-ink text-paper rounded-lg font-mono text-[12px]">Save</button>
+            </form>
+          </div>
+        </div>
+      );
+    };
+
+    const SettingsModal = ({ onClose, data, setData }) => {
+      const fileRef = useRef(null);
+      const [msg, setMsg] = useState('');
+      const [confirmReset, setConfirmReset] = useState(false);
+
+      const exportJSON = () => {
+        const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = `xteink-x4-v2-${getLocalDateStr()}.json`; a.click();
+        URL.revokeObjectURL(url);
+        setMsg('Backup exported (.json)');
+      };
+
+      const importJSON = (e) => {
+        const f = e.target.files?.[0];
+        if (!f) return;
+        const r = new FileReader();
+        r.onload = (ev) => {
+          try {
+            const p = JSON.parse(ev.target.result);
+            if (!p || !p.habits) { setMsg('Invalid JSON'); return; }
+            setData(p); setMsg('Backup restored ✓');
+          } catch { setMsg('Parse error'); }
+        };
+        r.readAsText(f);
+      };
+
+      return (
+        <div className="fixed inset-0 bg-ink/40 flex items-end sm:items-center justify-center z-50 p-3">
+          <div className="w-full max-w-[416px] bg-paper border border-ink rounded-xl p-4 space-y-3.5 max-h-[88vh] overflow-y-auto">
+            <div className="flex justify-between items-center border-b border-hairline pb-2"><span className="font-mono text-[12px] font-semibold uppercase">Settings & Backup</span><button onClick={onClose}><Icon name="close" size={16} /></button></div>
+            <div className="grid grid-cols-2 gap-2">
+              <div><label className="text-[10.5px] text-muted block mb-1">Wake Hour</label><input type="number" min="0" max="22" value={data.settings.wakeHour} onChange={(e) => setData((p) => ({ ...p, settings: { ...p.settings, wakeHour: Number(e.target.value) } }))} className="w-full px-2 py-1.5 font-mono text-[12px]" /></div>
+              <div><label className="text-[10.5px] text-muted block mb-1">Sleep Hour</label><input type="number" min="1" max="24" value={data.settings.sleepHour} onChange={(e) => setData((p) => ({ ...p, settings: { ...p.settings, sleepHour: Number(e.target.value) } }))} className="w-full px-2 py-1.5 font-mono text-[12px]" /></div>
+            </div>
+            <label className="flex items-center justify-between border border-hairline rounded-lg px-3 py-2 text-[12px]">
+              <span>E-Ink Refresh Flash</span>
+              <input type="checkbox" checked={data.settings.einkFlash} onChange={(e) => setData((p) => ({ ...p, settings: { ...p.settings, einkFlash: e.target.checked } }))} className="accent-[#161616]" />
+            </label>
+            <div className="bg-card border border-hairline rounded-lg p-2 font-mono text-[10px] break-all">Key: {STORAGE_KEY}</div>
+            <div className="grid grid-cols-2 gap-2">
+              <button onClick={exportJSON} className="py-2 bg-ink text-paper rounded-lg font-mono text-[11px] flex items-center justify-center gap-1"><Icon name="download" size={13} /> Export</button>
+              <button onClick={() => fileRef.current?.click()} className="py-2 bg-card border border-hairline rounded-lg font-mono text-[11px] flex items-center justify-center gap-1"><Icon name="upload" size={13} /> Import</button>
+              <input ref={fileRef} type="file" accept=".json" onChange={importJSON} className="hidden" />
+            </div>
+            {!confirmReset ? (
+              <button onClick={() => setConfirmReset(true)} className="w-full py-2 border border-hairline rounded-lg font-mono text-[11px] text-muted">Reset Demo Data</button>
+            ) : (
+              <div className="flex gap-2">
+                <button onClick={() => setConfirmReset(false)} className="flex-1 py-1.5 border border-hairline rounded font-mono text-[11px]">Cancel</button>
+                <button onClick={() => { setData(buildInitialData()); setConfirmReset(false); setMsg('Demo data restored'); }} className="flex-1 py-1.5 bg-ink text-paper rounded font-mono text-[11px]">Confirm Reset</button>
+              </div>
+            )}
+            {msg && <div className="font-mono text-[11px] text-center">{msg}</div>}
+          </div>
+        </div>
+      );
+    };
+
+    // =========================================================================
+    // MAIN APP SHELL
+    // =========================================================================
+    const App = () => {
+      const [data, setData] = useState(loadStoredData);
+      const [route, setRoute] = useState('home');
+      const [flashKey, setFlashKey] = useState(0);
+      const [showQuickAdd, setShowQuickAdd] = useState(false);
+      const [showSettings, setShowSettings] = useState(false);
+      const scrollRef = useRef(null);
+
+      useEffect(() => {
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch {}
+      }, [data]);
+
+      const dayStats = useDayProgress(data.settings.wakeHour, data.settings.sleepHour);
+
+      const navigate = (next) => {
+        setRoute(next);
+        if (data.settings.einkFlash) setFlashKey((k) => k + 1);
+        if (scrollRef.current) scrollRef.current.scrollTop = 0;
+      };
+
+      const toggleMVD = () => {
+        setData((p) => ({ ...p, settings: { ...p.settings, mvdMode: !p.settings.mvdMode } }));
+        if (data.settings.einkFlash) setFlashKey((k) => k + 1);
+      };
+
+      return (
+        <div className="min-h-screen w-full flex items-center justify-center sm:py-5 sm:px-3">
+          <div className="w-full max-w-[440px] h-[100dvh] sm:h-[88vh] sm:max-h-[860px] eink-screen sm:border sm:border-ink sm:rounded-[24px] flex flex-col overflow-hidden relative">
+            {/* TOP BAR */}
+            <header className="px-4 py-2.5 border-b border-hairline flex items-center justify-between text-[11px] font-mono bg-paper shrink-0">
+              <div className="flex items-center gap-2"><span className="w-1.5 h-1.5 rounded-full bg-ink" /><span className="font-semibold">{formatReadableDate(getLocalDateStr())}</span></div>
+              <div className="flex items-center gap-2">
+                <button onClick={() => navigate('day')} className="text-muted hover:text-ink">⌛ {dayStats.pct}%</button>
+                <button onClick={toggleMVD} className={`px-1.5 py-0.5 rounded border text-[10px] flex items-center gap-1 ${data.settings.mvdMode ? 'bg-ink text-paper border-ink' : 'border-hairline text-muted'}`}><Icon name="battery" size={12} />MVD</button>
+                <button onClick={() => setShowSettings(true)} className="text-muted hover:text-ink"><Icon name="settings" size={14} /></button>
+              </div>
+            </header>
+
+            {/* VIEWPORT */}
+            <main ref={scrollRef} key={flashKey} className={`flex-1 overflow-y-auto eink-scroll px-4 py-4 ${data.settings.einkFlash ? 'eink-refresh' : ''}`}>
+              {route === 'home' && <HomeView data={data} setData={setData} navigate={navigate} dayStats={dayStats} />}
+              {route === 'tasks' && <TasksView data={data} setData={setData} onBack={() => navigate('home')} />}
+              {route === 'planner' && <PlannerView data={data} setData={setData} onBack={() => navigate('home')} />}
+              {route === 'day' && <DayFocusView data={data} setData={setData} onBack={() => navigate('home')} dayStats={dayStats} />}
+              {route === 'vision' && <VisionView data={data} setData={setData} onBack={() => navigate('home')} />}
+              {route === 'goals' && <GoalsView data={data} setData={setData} onBack={() => navigate('home')} />}
+              {route === 'learning' && <LearningView data={data} setData={setData} onBack={() => navigate('home')} />}
+              {route === 'habits' && <HabitsView data={data} setData={setData} onBack={() => navigate('home')} />}
+              {route === 'wellness' && <WellnessView data={data} setData={setData} onBack={() => navigate('home')} />}
+              {route === 'meals' && <MealsHomeView data={data} setData={setData} onBack={() => navigate('home')} />}
+              {route === 'travels' && <TravelsView data={data} setData={setData} onBack={() => navigate('home')} />}
+              {route === 'living' && <LivingView data={data} setData={setData} onBack={() => navigate('home')} />}
+              {route === 'hobbies' && <HobbiesView data={data} setData={setData} onBack={() => navigate('home')} />}
+              {route === 'create' && <CreateView data={data} setData={setData} onBack={() => navigate('home')} />}
+              {route === 'lifeareas' && <LifeAreasView data={data} setData={setData} onBack={() => navigate('home')} />}
+              {route === 'mind' && <MindView data={data} setData={setData} onBack={() => navigate('home')} />}
+              {route === 'finance' && <FinanceView data={data} setData={setData} onBack={() => navigate('home')} />}
+              {route === 'journals' && <JournalsView data={data} setData={setData} onBack={() => navigate('home')} />}
+              {route === 'notes' && <NotesView data={data} setData={setData} onBack={() => navigate('home')} />}
+              {route === 'insights' && <InsightsView data={data} setData={setData} onBack={() => navigate('home')} />}
+            </main>
+
+            {/* BOTTOM 3-BUTTON BAR */}
+            <nav className="px-3 py-2.5 border-t border-hairline bg-paper shrink-0">
+              <div className="grid grid-cols-3 gap-2">
+                <button onClick={() => navigate('home')} className={`py-2 rounded-lg border font-mono text-[11px] flex items-center justify-center gap-1.5 ${route === 'home' ? 'bg-ink text-paper border-ink' : 'border-hairline'}`}><Icon name="home" size={14} />Menu</button>
+                <button onClick={() => setShowQuickAdd(true)} className="py-2 rounded-lg border border-ink bg-card font-mono text-[11px] font-semibold flex items-center justify-center gap-1.5"><Icon name="plus" size={14} />Quick Add</button>
+                <button onClick={() => navigate('day')} className={`py-2 rounded-lg border font-mono text-[11px] flex items-center justify-center gap-1.5 ${route === 'day' ? 'bg-ink text-paper border-ink' : 'border-hairline'}`}><Icon name="hourglass" size={14} />Day ⌛</button>
+              </div>
+            </nav>
+          </div>
+          {showQuickAdd && <QuickAddModal onClose={() => setShowQuickAdd(false)} setData={setData} data={data} />}
+          {showSettings && <SettingsModal onClose={() => setShowSettings(false)} data={data} setData={setData} />}
+        </div>
+      );
+    };
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+  </script>
+</body>
+</html>
